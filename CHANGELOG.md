@@ -6,6 +6,16 @@ project predates the changeset flow. From **v1.16.0** on, entries are generated
 from the changesets in [`.changes/`](.changes/README.md) by `just release`. The
 parenthesised tag on each heading is the semver bump.
 
+## v4.2.0 — 2026-11-30
+
+### Minor
+
+- Chat: three or more consecutive calls to the same tool fold into one line with a count (`notes_delete ×28`) and the run's status, with the latest call under it; a press on the count or Ctrl+O lists every call. `groupTools` (`"name"` by default, `"any"`, `false`) sets what makes a run. `ChatToolGroup` is exported for a host's own parts. In the log view a blank line now separates a reply's text from its tool calls. Each new exchange starts further down: two units in the terminal view, one blank line in the log view.
+
+### Patch
+
+- Selector: an empty compact selector keeps a minimum width, so the field and its dropdown no longer shrink to a few pixels
+
 ## v4.1.0 — 2026-11-28
 
 ### Minor
