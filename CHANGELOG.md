@@ -6,6 +6,12 @@ project predates the changeset flow. From **v1.16.0** on, entries are generated
 from the changesets in [`.changes/`](.changes/README.md) by `just release`. The
 parenthesised tag on each heading is the semver bump.
 
+## v4.4.0 — 2026-11-30
+
+### Minor
+
+- Dark theme: a lighter graphite page. `--sf-color-bg` moves from `#0a0a0a` to `#1a1a1a`, with the raised surface, text field, divider and elevation cast moved by the same contrast steps. Primary (`#4e70fc`) and danger (`#e73937`) brighten slightly to keep their balance between white labels and the page.
+
 ## v4.3.0 — 2026-11-30
 
 ### Minor
