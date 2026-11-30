@@ -731,7 +731,13 @@ fallback, so set them on any ancestor: `--sf-chat-font`, `--sf-chat-font-user`
 and `--sf-chat-font-code` (the faces, see `fonts`), `--sf-chat-user-fg` (the
 user's text in the log view, the accent), `--sf-chat-user-bg` (the user's band,
 10% of the accent over the page), `--sf-chat-block-bg` (tool and custom bands,
-`--sf-color-bg-subtle`).
+`--sf-color-bg-subtle`), `--sf-chat-tool-fg` (a tool call's line and output,
+`--sf-color-muted`, so the tooling reads apart from the reply).
+
+A tool call's line (its name and arguments) is cut to one line with an ellipsis
+while the call is folded, in both views, so a long argument list (a JSON
+payload) does not fill the transcript. When the cut hides something, the line is
+a button that shows it whole; Ctrl+O unfolds it with the output.
 
 **The log view.** `variant="log"` spends no line on spacing: no blank line
 between entries or between the parts of a reply, and no bands. The user's line
@@ -927,7 +933,7 @@ An assistant message can carry ordered **`parts`** instead of (or as well as) a 
 
 - `ChatBlock` (`{ title?, variant?, children }`): `variant="band"` (default) is the terminal's block, a full-width neutral band with half a unit of padding and the title printed as `[title]`; `"framed"` is a ruled panel with a title bar; `"plain"` brings no surface, padding or letterforms, leaving a block box and the part's own markup (the `title`, if given, is then one plain line). Each carries its value as `data-variant`.
 - `ChatTable` (`{ columns, rows, caption? }`): the table of the `table` part, for a part that adds something around it.
-- `ChatTool` (`{ name, args?, status?, output?, truncate?, lines?, note?, error?, defaultExpanded?, children? }`): the block of the `tool` part; `children` is a body of the host's own under the output (a diff, a table). Inside a `Chat` it follows Ctrl+O.
+- `ChatTool` (`{ name, args?, status?, output?, truncate?, lines?, note?, error?, defaultExpanded?, children? }`): the block of the `tool` part; `children` is a body of the host's own under the output (a diff, a table). The call line is cut to one line while folded, and is a toggle when the cut hides something. Inside a `Chat` it follows Ctrl+O.
 - `ChatToolGroup` (`{ calls, defaultExpanded? }`): the folded run of calls that `groupTools` draws, for a host that renders its own parts; each entry of `calls` is a `ChatTool`'s props plus a `key`.
 
 `onAction` receives `{ messageId, partId?, type, value }`. `Chat` stays headless: the app decides what an interaction does (e.g. append the picked option as the next user turn and stream a reply).
@@ -4358,25 +4364,25 @@ Tabbed navigation exposing Base UI's Tabs compound API. Parts forward Base UI pr
 | `menuLabel` | `List` | `string` | `"More tabs"` | Accessible name for the `⋯` trigger. |
 | `surface` | `List` | `"flat" \| "dish" \| "dome" \| "concave"` | `"flat"` | The face of every tab (`lib/surface`); a folder tab is a flat card by default. |
 | `curve` | `List` | `number` | `1` | Amplitude of the tabs' face ramp as a multiple of `--sf-curve`. |
+| `color` | `Tab` | `string` | n/a | The tab's own colour (any CSS colour / `--sf-*` token). The face takes its hue, mixed in OKLCH so the material survives (`--sf-tab-tint`, 22% by default; the selected tab a lighter `--sf-tab-tint-selected`, 10%), and the `Indicator` strip takes it at full strength while the tab is selected. The caption stays in the body colour. A tab without one stays neutral. |
 
 ```tsx
 <Tabs.List overflow>
   {sections.map((s) => <Tabs.Tab key={s} value={s}>{s}</Tabs.Tab>)}
   <Tabs.Indicator />
 </Tabs.List>
-| `color` | `Tab` | `string` | n/a | The tab's own colour (any CSS colour / `--sf-*` token). The face takes its hue, mixed in OKLCH so the material survives (`--sf-tab-tint`, 22% by default; the selected tab a lighter `--sf-tab-tint-selected`, 10%), and the `Indicator` strip takes it at full strength while the tab is selected. The caption stays in the body colour. A tab without one stays neutral. |
-```
-
-## TextEdit
-
-`import { TextEdit } from "@tarassov-ch/swiss-function/text-edit"`
-
 
 <Tabs.List>
   <Tabs.Tab value="bonds" color="var(--sf-color-success)">Bonds</Tabs.Tab>
   <Tabs.Tab value="fx" color="var(--sf-color-warning)">FX</Tabs.Tab>
   <Tabs.Indicator />
 </Tabs.List>
+```
+
+## TextEdit
+
+`import { TextEdit } from "@tarassov-ch/swiss-function/text-edit"`
+
 Styled `<textarea>`. Extends `TextareaHTMLAttributes<HTMLTextAreaElement>`.
 
 | Prop | Type | Default | Notes |

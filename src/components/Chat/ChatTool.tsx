@@ -1,5 +1,5 @@
-import type { HTMLAttributes, ReactNode } from "react";
-import { forwardRef, useContext, useMemo, useState } from "react";
+import type { HTMLAttributes, ReactNode, Ref } from "react";
+import { forwardRef, useContext, useLayoutEffect, useMemo, useState } from "react";
 import { cx } from "../../lib/cx";
 import { Glyph } from "../../lib/icons";
 import { Check, X } from "../Icon";
@@ -71,6 +71,23 @@ export const ChatTool = forwardRef<HTMLDivElement, ChatToolProps>(function ChatT
         ? shared.expanded
         : defaultExpanded;
 
+  // The call line is cut to one line while folded. Measure it there: when the
+  // arguments run past the edge, the line becomes a toggle of its own. Unfolded
+  // the line is whole and cannot be measured, so the last reading stands.
+  const [callEl, setCallEl] = useState<HTMLElement | null>(null);
+  const [argsClipped, setArgsClipped] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: new arguments change the text, not the box, so the observer alone would miss them
+  useLayoutEffect(() => {
+    if (!callEl || open) return;
+    const measure = () => setArgsClipped(callEl.scrollWidth > callEl.clientWidth + 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(callEl);
+    return () => ro.disconnect();
+  }, [callEl, open, args]);
+  const toggle = () => setOwn({ version, open: !open });
+
   const limit = log ? 1 : Math.max(1, lines ?? (truncate === "tail" ? 5 : 10));
   const all = useMemo(() => (output ? output.replace(/\n+$/, "").split("\n") : []), [output]);
   const hidden = Math.max(0, all.length - limit);
@@ -90,10 +107,14 @@ export const ChatTool = forwardRef<HTMLDivElement, ChatToolProps>(function ChatT
         data-expanded={hidden > 0 ? open : undefined}
       >
         <div className={styles.logCall}>
-          <span className={styles.call}>
-            <span className={styles.name}>{name}</span>
-            {args != null && args !== "" ? <span className={styles.args}> {args}</span> : null}
-          </span>
+          <CallLine
+            ref={setCallEl}
+            clipped={argsClipped}
+            open={open}
+            onToggle={toggle}
+            name={name}
+            args={args}
+          />
           <span className={styles.logStatus}>
             {status === "running" ? (
               <Spinner variant="braille" label="Running" className={styles.spinner} />
@@ -173,19 +194,70 @@ export const ChatTool = forwardRef<HTMLDivElement, ChatToolProps>(function ChatT
       data-status={status}
       data-expanded={hidden > 0 ? open : undefined}
     >
-      <div className={styles.call}>
-        {status === "running" ? (
-          <Spinner variant="braille" label="Running" className={styles.spinner} />
-        ) : null}
-        <span className={styles.name}>{name}</span>
-        {args != null && args !== "" ? <span className={styles.args}> {args}</span> : null}
-      </div>
+      <CallLine
+        ref={setCallEl}
+        clipped={argsClipped}
+        open={open}
+        onToggle={toggle}
+        name={name}
+        args={args}
+        spinner={
+          status === "running" ? (
+            <Spinner variant="braille" label="Running" className={styles.spinner} />
+          ) : null
+        }
+      />
       {truncate === "tail" ? marker : null}
       {shown.length > 0 ? <pre className={styles.output}>{shown.join("\n")}</pre> : null}
       {truncate === "head" ? marker : null}
       {children}
       {error != null && error !== "" ? <div className={styles.error}>Error: {error}</div> : null}
       {note != null && note !== "" ? <div className={styles.note}>{note}</div> : null}
+    </div>
+  );
+});
+
+interface CallLineProps {
+  name: ReactNode;
+  args: ReactNode;
+  spinner?: ReactNode;
+  /** The arguments run past the edge while folded. */
+  clipped: boolean;
+  open: boolean;
+  onToggle: () => void;
+}
+
+/** The call's line: the name and the arguments, cut to one line while folded.
+ *  When the cut hides something, the line is a button that shows it whole. */
+const CallLine = forwardRef<HTMLElement, CallLineProps>(function CallLine(
+  { name, args, spinner, clipped, open, onToggle },
+  ref,
+) {
+  const body = (
+    <>
+      {spinner}
+      <span className={styles.name}>{name}</span>
+      {args != null && args !== "" ? <span className={styles.args}> {args}</span> : null}
+    </>
+  );
+  const folded = open ? undefined : "";
+  if (clipped) {
+    return (
+      <button
+        ref={ref as Ref<HTMLButtonElement>}
+        type="button"
+        className={cx(styles.call, styles.callToggle)}
+        data-folded={folded}
+        aria-expanded={open}
+        onClick={onToggle}
+      >
+        {body}
+      </button>
+    );
+  }
+  return (
+    <div ref={ref as Ref<HTMLDivElement>} className={styles.call} data-folded={folded}>
+      {body}
     </div>
   );
 });

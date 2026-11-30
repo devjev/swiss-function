@@ -22,8 +22,43 @@
   box-shadow: inset -3px 0 0 var(--sf-color-danger);
 }
 
+/* The call line and the output take the tool colour, so the tooling reads
+   apart from the reply's prose. A failure keeps the danger tone. */
+.root,
+.log {
+  --sf-chat-tool-ink: var(--sf-chat-tool-fg, var(--sf-color-muted));
+}
+
 .call {
+  color: var(--sf-chat-tool-ink);
   overflow-wrap: anywhere;
+}
+
+/* Folded, the call is one line, cut at the edge: a long argument list (a JSON
+   payload) would otherwise fill the screen. Unfolded, it is whole. */
+.call[data-folded] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A call line that hides something is a button: a press shows it whole. */
+.callToggle {
+  display: block;
+  inline-size: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size-adjust: var(--sf-font-mono-adjust);
+  line-height: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.callToggle:focus-visible {
+  outline: var(--sf-focus-ring-width, 2px) solid var(--sf-color-focus-ring);
+  outline-offset: var(--sf-focus-ring-offset, 0px);
 }
 
 .name {
@@ -35,12 +70,12 @@
   color: var(--sf-color-primary);
 }
 
-/* The output: a log, set a step under the call line. */
+/* The output: a log, in the tool colour. */
 .output {
   margin: 0;
   font: inherit;
   font-size-adjust: var(--sf-font-mono-adjust);
-  color: var(--sf-color-fg-subtle);
+  color: var(--sf-chat-tool-ink);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -147,7 +182,7 @@
   margin: 0;
   font: inherit;
   font-size-adjust: var(--sf-font-mono-adjust);
-  color: var(--sf-color-fg-subtle);
+  color: var(--sf-chat-tool-ink);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

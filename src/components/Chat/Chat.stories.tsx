@@ -739,6 +739,21 @@ export const ToolRuns: Story<{
           output: 'Deleted the block "Next: Nordlys Freight in January".',
           note: "Took 3.5 s",
         },
+        // A long argument list (a JSON payload) is cut to one line; a press on
+        // the line, or Ctrl+O, shows it whole.
+        {
+          type: "tool",
+          name: "notes_restore",
+          args: JSON.stringify({
+            changes: blocks.map((block, i) => ({
+              id: `b${20 + i}`,
+              op: "restore",
+              text: `The block "${block}" as it stood before the clean-up`,
+            })),
+          }),
+          output: "Restored 5 blocks.",
+          note: "Took 0.1 s",
+        },
         { type: "text", text: "One block deleted; the others stay as they were." },
       ],
     },
