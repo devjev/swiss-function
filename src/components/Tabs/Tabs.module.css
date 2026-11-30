@@ -27,7 +27,12 @@
   /* A step down for the tabs behind, and 1px over the sheet's edge line. */
   margin-block-start: calc(var(--sf-unit) / 8);
   margin-block-end: -1px;
-  --sf-cap: var(--sf-color-bg-subtle);
+  /* The face colours, at rest and selected. Every state mixes from these
+     rather than naming a token, so a tab `color` moves both and the hover
+     lift follows. */
+  --sf-tab-base: var(--sf-color-bg-subtle);
+  --sf-tab-sheet: var(--sf-color-bg);
+  --sf-cap: var(--sf-tab-base);
   background-color: var(--sf-cap);
   border: 1px solid var(--sf-color-border-strong);
   border-block-end: 0;
@@ -79,7 +84,7 @@
 /* Hover: the tab behind lifts a shade toward the sheet. */
 @media (hover: hover) and (pointer: fine) {
   .tab:hover:not([aria-selected="true"]) {
-    --sf-cap: color-mix(in srgb, var(--sf-color-bg-subtle), var(--sf-color-bg) 60%);
+    --sf-cap: color-mix(in srgb, var(--sf-tab-base), var(--sf-tab-sheet) 60%);
   }
 }
 
@@ -92,12 +97,34 @@
 .tab[aria-selected="true"] {
   margin-block-start: 0;
   z-index: 1;
-  --sf-cap: var(--sf-color-bg);
+  --sf-cap: var(--sf-tab-sheet);
   box-shadow: var(--sf-edge-lit);
   color: var(--sf-color-primary);
   /* Bold reads as the active caption; the width is already reserved above, so
      this no longer moves neighbouring tabs. */
   font-weight: var(--sf-font-weight-bold);
+}
+
+/* A tab with its own `color`: the face takes that hue, mixed in OKLCH so the
+   hue stays true (an sRGB mix turns grey), the same recipe as a DataTable
+   column `color`. The selected tab keeps a lighter tint, so it still reads as
+   part of the sheet below it. The caption stays in the body colour: the
+   consumer's colour carries no contrast guarantee, and the strip, the height
+   and the bold weight already mark the selection. */
+.tab[data-tinted] {
+  --sf-tab-base: color-mix(
+    in oklch,
+    var(--sf-color-bg-subtle),
+    var(--sf-tab-color) var(--sf-tab-tint, 22%)
+  );
+  --sf-tab-sheet: color-mix(
+    in oklch,
+    var(--sf-color-bg),
+    var(--sf-tab-color) var(--sf-tab-tint-selected, 10%)
+  );
+}
+.tab[data-tinted][aria-selected="true"] {
+  color: var(--sf-color-fg);
 }
 
 /* The indicator is the coloured index strip along the selected tab's top
@@ -109,10 +136,12 @@
   top: 0;
   height: 2px;
   z-index: 2;
-  background-color: var(--sf-color-primary);
+  /* The selected tab's `color` when it has one (copied onto the strip). */
+  background-color: var(--sf-tab-color, var(--sf-color-primary));
   border-start-start-radius: var(--sf-radius-default);
   border-start-end-radius: var(--sf-radius-default);
   transition:
+    background-color var(--sf-duration-base) var(--sf-ease-out),
     left var(--sf-duration-base) var(--sf-ease-out),
     width var(--sf-duration-base) var(--sf-ease-out);
   left: var(--active-tab-left);

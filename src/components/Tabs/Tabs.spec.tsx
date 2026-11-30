@@ -102,3 +102,34 @@ test("keyboard roving skips folded tabs", async ({ mount, page }) => {
     expect(onHidden).toBe(false);
   }
 });
+
+test("a tab's color tints its face and the strip follows the selected tab", async ({ mount }) => {
+  const component = await mount(
+    <Tabs.Root defaultValue="a">
+      <Tabs.List>
+        <Tabs.Tab value="a" color="rgb(220, 0, 0)">
+          A
+        </Tabs.Tab>
+        <Tabs.Tab value="b">B</Tabs.Tab>
+        <Tabs.Indicator data-testid="strip" />
+      </Tabs.List>
+      <Tabs.Panel value="a">A</Tabs.Panel>
+      <Tabs.Panel value="b">B</Tabs.Panel>
+    </Tabs.Root>,
+  );
+  const a = component.getByRole("tab", { name: "A" });
+  const b = component.getByRole("tab", { name: "B" });
+  const strip = component.getByTestId("strip");
+  const bg = (l: typeof a) => l.evaluate((el) => getComputedStyle(el).backgroundColor);
+  const stripColor = () => strip.evaluate((el) => el.style.getPropertyValue("--sf-tab-color"));
+
+  await expect(a).toHaveAttribute("data-tinted", "true");
+  await expect(b).not.toHaveAttribute("data-tinted");
+  expect(await stripColor()).toBe("rgb(220, 0, 0)");
+
+  await b.click();
+  await expect(b).toHaveAttribute("aria-selected", "true");
+  await expect.poll(stripColor).toBe("");
+  // The unselected tinted tab differs from the neutral one.
+  expect(await bg(a)).not.toBe(await bg(b));
+});

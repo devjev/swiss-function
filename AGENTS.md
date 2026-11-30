@@ -162,7 +162,7 @@ Both `Reflow` and `MenuBar` (the latter only when given `collapseAt`) adapt to t
 
 | Component       | Use for                                                  |
 | --------------- | -------------------------------------------------------- |
-| `Tabs`          | Horizontally peer-level views in the same surface. `Tabs.List overflow` folds tabs that don't fit into a trailing `⋯` menu (priority-plus, container-width based) instead of overrunning the row, keeping the selected tab visible. Folder tabs: raised cards on the sheet's edge, the selected one lifted and merged with the panel (`surface` on the list, flat by default). |
+| `Tabs`          | Horizontally peer-level views in the same surface. `Tabs.List overflow` folds tabs that don't fit into a trailing `⋯` menu (priority-plus, container-width based) instead of overrunning the row, keeping the selected tab visible. Folder tabs: raised cards on the sheet's edge, the selected one lifted and merged with the panel (`surface` on the list, flat by default). `Tabs.Tab color` gives a tab its own hue (the face is tinted, the strip takes the colour when selected). |
 ### Data display
 
 | Component                | Use for                                            |

@@ -1,5 +1,5 @@
 import { Tabs as BaseTabs } from "@base-ui/react/tabs";
-import type { ComponentPropsWithoutRef, ReactElement } from "react";
+import type { ComponentPropsWithoutRef, CSSProperties, ReactElement } from "react";
 import {
   Children,
   cloneElement,
@@ -8,6 +8,7 @@ import {
   isValidElement,
   useContext,
   useLayoutEffect,
+  useRef,
   useState,
 } from "react";
 import { cx, mergeClassName } from "../../lib/cx";
@@ -30,36 +31,86 @@ const Root = forwardRef<HTMLDivElement, ComponentPropsWithoutRef<typeof BaseTabs
 /** The face of every tab, set on `Tabs.List` (`surface`), read by each tab. */
 const SurfaceContext = createContext<ControlSurface>("flat");
 
-const Tab = forwardRef<HTMLButtonElement, ComponentPropsWithoutRef<typeof BaseTabs.Tab>>(
-  function TabsTab({ className, children, ...rest }, ref) {
-    // Selecting a tab bolds its caption; bold text is wider, so without a width
-    // reserve the whole row reflows (issue #41). When the label is plain text we
-    // stash it in `data-text` and let CSS paint a hidden bold copy underneath —
-    // the tab always sizes to its bold width, so weight can change with no jump.
-    const label = typeof children === "string" ? children : undefined;
-    return (
-      <BaseTabs.Tab
-        {...rest}
-        ref={ref}
-        className={mergeClassName(
-          cx(styles.tab, surfaceClass[useContext(SurfaceContext)], hitArea.block),
-          className,
-        )}
-      >
-        <span className={styles.label} data-text={label}>
-          {children}
-        </span>
-      </BaseTabs.Tab>
-    );
-  },
-);
+export interface TabsTabProps extends ComponentPropsWithoutRef<typeof BaseTabs.Tab> {
+  /**
+   * The tab's own colour (any CSS colour or `--sf-*` token). The tab's face
+   * takes its hue, mixed in OKLCH so the material survives, and the
+   * `Indicator` strip takes it at full strength while the tab is selected.
+   * The caption stays in the body colour.
+   */
+  color?: string;
+}
+
+const Tab = forwardRef<HTMLButtonElement, TabsTabProps>(function TabsTab(
+  { className, children, color, style, ...rest },
+  ref,
+) {
+  // Selecting a tab bolds its caption; bold text is wider, so without a width
+  // reserve the whole row reflows (issue #41). When the label is plain text we
+  // stash it in `data-text` and let CSS paint a hidden bold copy underneath —
+  // the tab always sizes to its bold width, so weight can change with no jump.
+  const label = typeof children === "string" ? children : undefined;
+  return (
+    <BaseTabs.Tab
+      {...rest}
+      ref={ref}
+      style={tintStyle(color, style)}
+      data-tinted={color != null || undefined}
+      className={mergeClassName(
+        cx(styles.tab, surfaceClass[useContext(SurfaceContext)], hitArea.block),
+        className,
+      )}
+    >
+      <span className={styles.label} data-text={label}>
+        {children}
+      </span>
+    </BaseTabs.Tab>
+  );
+});
+
+/** Adds `--sf-tab-color` to a tab's style, keeping Base UI's function form. */
+function tintStyle<S>(
+  color: string | undefined,
+  style: CSSProperties | ((state: S) => CSSProperties | undefined) | undefined,
+) {
+  if (color == null) return style;
+  const tint = { "--sf-tab-color": color } as CSSProperties;
+  if (typeof style === "function") return (state: S) => ({ ...style(state), ...tint });
+  return { ...style, ...tint };
+}
 
 const Indicator = forwardRef<HTMLSpanElement, ComponentPropsWithoutRef<typeof BaseTabs.Indicator>>(
   function TabsIndicator({ className, ...rest }, ref) {
+    // The strip takes the selected tab's `color`. Base UI keeps the selection
+    // in a context this part doesn't read, so watch `aria-selected` in the
+    // list and copy the selected tab's colour onto the strip.
+    const ownRef = useRef<HTMLSpanElement>(null);
+    useLayoutEffect(() => {
+      const el = ownRef.current;
+      const list = el?.closest('[role="tablist"]');
+      if (!el || !list || typeof MutationObserver === "undefined") return;
+      const read = () => {
+        const tab = list.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+        const color = tab?.style.getPropertyValue("--sf-tab-color") ?? "";
+        // Compare first: writing the strip's style is itself a mutation the
+        // observer sees.
+        if (el.style.getPropertyValue("--sf-tab-color") === color) return;
+        if (color) el.style.setProperty("--sf-tab-color", color);
+        else el.style.removeProperty("--sf-tab-color");
+      };
+      read();
+      const mo = new MutationObserver(read);
+      mo.observe(list, {
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["aria-selected", "style"],
+      });
+      return () => mo.disconnect();
+    }, []);
     return (
       <BaseTabs.Indicator
         {...rest}
-        ref={ref}
+        ref={mergeRefs(ownRef, ref)}
         className={mergeClassName(styles.indicator, className)}
       />
     );

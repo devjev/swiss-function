@@ -4364,12 +4364,19 @@ Tabbed navigation exposing Base UI's Tabs compound API. Parts forward Base UI pr
   {sections.map((s) => <Tabs.Tab key={s} value={s}>{s}</Tabs.Tab>)}
   <Tabs.Indicator />
 </Tabs.List>
+| `color` | `Tab` | `string` | n/a | The tab's own colour (any CSS colour / `--sf-*` token). The face takes its hue, mixed in OKLCH so the material survives (`--sf-tab-tint`, 22% by default; the selected tab a lighter `--sf-tab-tint-selected`, 10%), and the `Indicator` strip takes it at full strength while the tab is selected. The caption stays in the body colour. A tab without one stays neutral. |
 ```
 
 ## TextEdit
 
 `import { TextEdit } from "@tarassov-ch/swiss-function/text-edit"`
 
+
+<Tabs.List>
+  <Tabs.Tab value="bonds" color="var(--sf-color-success)">Bonds</Tabs.Tab>
+  <Tabs.Tab value="fx" color="var(--sf-color-warning)">FX</Tabs.Tab>
+  <Tabs.Indicator />
+</Tabs.List>
 Styled `<textarea>`. Extends `TextareaHTMLAttributes<HTMLTextAreaElement>`.
 
 | Prop | Type | Default | Notes |
