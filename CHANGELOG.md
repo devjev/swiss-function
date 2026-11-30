@@ -6,6 +6,13 @@ project predates the changeset flow. From **v1.16.0** on, entries are generated
 from the changesets in [`.changes/`](.changes/README.md) by `just release`. The
 parenthesised tag on each heading is the semver bump.
 
+## v4.3.0 — 2026-11-30
+
+### Minor
+
+- Chat: a tool call's line is cut to one line while folded, so a long argument list no longer fills the transcript (a press on the line or Ctrl+O shows it whole). Tool calls and their output are set in the new `--sf-chat-tool-fg` (muted by default) so they read apart from the reply.
+- Tabs: a `color` on `Tabs.Tab` tints that tab's face and colours the indicator strip while it is selected.
+
 ## v4.2.0 — 2026-11-30
 
 ### Minor
