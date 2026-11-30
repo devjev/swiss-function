@@ -34,7 +34,7 @@ import {
 import type { ChatPrompt } from "./ChatPrompt";
 import { ChatTable, type ChatTableColumn } from "./ChatTable";
 import { ChatThinking } from "./ChatThinking";
-import { ChatTool, type ChatToolStatus } from "./ChatTool";
+import { ChatTool, ChatToolGroup, type ChatToolStatus } from "./ChatTool";
 import { type ChatStepStatus, ChatTree, type ChatTreeNode } from "./ChatTree";
 import {
   applyChatCompletion,
@@ -303,12 +303,13 @@ export interface ChatProps extends Omit<HTMLAttributes<HTMLDivElement>, "onSubmi
    *  one chat. Default `false`. */
   minimap?: boolean | ChatMinimap;
   /** How the transcript is set.
-   *  - `"terminal"` (default): entries one blank line apart, the user's turn
-   *    and every tool call a band across the transcript.
-   *  - `"log"`: a dense log. No blank lines between entries and no bands: the
-   *    user's line starts with an accent `>`, a reply is indented under it, and
-   *    a tool call is one line with its status at the end, its output folded
-   *    to one line until expanded. The chat drops its frame by default. */
+   *  - `"terminal"` (default): entries one blank line apart and exchanges two,
+   *    the user's turn and every tool call a band across the transcript.
+   *  - `"log"`: a dense log, with no bands and a blank line only before a new
+   *    exchange and between a reply's text and its tool calls. The user's line
+   *    starts with an accent `>`, a reply is indented under it, and a tool
+   *    call is one line with its status at the end, its output folded to one
+   *    line until expanded. The chat drops its frame by default. */
   variant?: ChatVariant;
   /** The chat's faces: `text` for the replies and the chrome, `user` for the
    *  user's text and the editor, `code` for code and tool calls. Unset, each
@@ -384,7 +385,18 @@ export interface ChatProps extends Omit<HTMLAttributes<HTMLDivElement>, "onSubmi
    *  Pass `false` to skip the reveal entirely: streaming text renders as plain
    *  `Markdown`, landing exactly as tokens arrive (no per-character shimmer). */
   reveal?: false | { mode?: "dramatic" | "stream"; charIntervalMs?: number; tailLength?: number };
+  /** Fold runs of tool calls. A run of three or more consecutive calls folds
+   *  into one block: a line naming the tools with a count (`notes_delete ×28`)
+   *  and the run's status, the latest call under it, the rest a press or
+   *  Ctrl+O away.
+   *  - `"name"` (default): a run is calls to the same tool.
+   *  - `"any"`: a run is any consecutive tool calls.
+   *  - `false`: every call stands alone. */
+  groupTools?: false | "name" | "any";
 }
+
+/** The fewest consecutive calls that fold into a group. */
+const TOOL_RUN = 3;
 
 export const Chat = forwardRef<HTMLDivElement, ChatProps>(function Chat(
   {
@@ -414,6 +426,7 @@ export const Chat = forwardRef<HTMLDivElement, ChatProps>(function Chat(
     disabled,
     reveal,
     minimap = false,
+    groupTools = "name",
     className,
     style,
     onKeyDown,
@@ -934,8 +947,57 @@ export const Chat = forwardRef<HTMLDivElement, ChatProps>(function Chat(
       if (p.type === "text") lastTextIdx = i;
     });
 
-    return msg.parts.map((part, i) => {
-      const key = part.partId ?? `${msg.id}-${i}`;
+    const parts = msg.parts;
+    const keyOf = (i: number) => parts[i]?.partId ?? `${msg.id}-${i}`;
+    // Where each run of tool calls ends (exclusive), by its first index. A run
+    // shorter than TOOL_RUN is not recorded, so its calls stand alone.
+    const runs = new Map<number, number>();
+    if (groupTools) {
+      for (let i = 0; i < parts.length; ) {
+        const first = parts[i] as ChatPart;
+        let end = i + 1;
+        if (first.type === "tool") {
+          while (
+            end < parts.length &&
+            parts[end]?.type === "tool" &&
+            (groupTools === "any" ||
+              (parts[end] as ChatToolPart).name === (first as ChatToolPart).name)
+          )
+            end++;
+          if (end - i >= TOOL_RUN) runs.set(i, end);
+        }
+        i = end;
+      }
+    }
+    let skipTo = -1;
+
+    return parts.map((part, i) => {
+      if (i < skipTo) return null;
+      const key = keyOf(i);
+      const runEnd = runs.get(i);
+      if (runEnd !== undefined) {
+        skipTo = runEnd;
+        const calls = parts.slice(i, runEnd).map((call, j) => {
+          const p = call as ChatToolPart;
+          return {
+            key: keyOf(i + j),
+            name: p.name,
+            args: p.args,
+            status: p.status,
+            output: p.output,
+            truncate: p.truncate,
+            lines: p.lines,
+            note: p.note,
+            error: p.error,
+            defaultExpanded: p.defaultExpanded,
+          };
+        });
+        return (
+          <div key={key} className={styles.part} data-tool="">
+            <ChatToolGroup calls={calls} />
+          </div>
+        );
+      }
       switch (part.type) {
         case "text":
           return (
@@ -1006,7 +1068,7 @@ export const Chat = forwardRef<HTMLDivElement, ChatProps>(function Chat(
         case "tool": {
           const p = part as ChatToolPart;
           return (
-            <div key={key} className={styles.part}>
+            <div key={key} className={styles.part} data-tool="">
               <ChatTool
                 name={p.name}
                 args={p.args}

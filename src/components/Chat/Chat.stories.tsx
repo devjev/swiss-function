@@ -700,6 +700,68 @@ export const Tools: Story = () => {
 };
 
 /**
+ * A run of three or more calls to the same tool folds into one block: the
+ * tool's name with a count, the run's status at the end, and the latest call
+ * under it. A press on the count, or Ctrl+O, lists every call. `groupTools`
+ * picks what makes a run (`"name"`, `"any"`) or turns folding off.
+ */
+export const ToolRuns: Story<{
+  variant: "terminal" | "log";
+  groupTools: "name" | "any" | "off";
+}> = ({ variant, groupTools }) => {
+  const blocks = ["Scope", "Open questions", "Suppliers", "Controls role", "Commissioning role"];
+  const [messages] = useState<ChatMessage[]>([
+    { id: "u1", role: "user", content: "Clear out the notes I no longer need." },
+    {
+      id: "a1",
+      role: "assistant",
+      parts: [
+        {
+          type: "tool",
+          name: "notes_list",
+          args: '{"pages":"all"}',
+          output: "10 pages, 28 blocks",
+        },
+        ...blocks.map(
+          (block, i): ChatMessage["parts"] extends (infer P)[] | undefined ? P : never => ({
+            type: "tool",
+            name: "notes_delete",
+            args: `{"id":"b${20 + i}"}`,
+            output: `Not confirmed: the block "${block}" stays.`,
+            note: "Took 0.0 s",
+            ...(i === 2 ? { status: "error", error: "the page is locked" } : {}),
+          }),
+        ),
+        {
+          type: "tool",
+          name: "notes_delete",
+          args: '{"id":"b61"}',
+          output: 'Deleted the block "Next: Nordlys Freight in January".',
+          note: "Took 3.5 s",
+        },
+        { type: "text", text: "One block deleted; the others stay as they were." },
+      ],
+    },
+  ]);
+  return (
+    <div style={{ maxWidth: 720 }}>
+      <Chat
+        messages={messages}
+        onSubmit={() => {}}
+        height={520}
+        variant={variant}
+        groupTools={groupTools === "off" ? false : groupTools}
+      />
+    </div>
+  );
+};
+ToolRuns.args = { variant: "log", groupTools: "name" };
+ToolRuns.argTypes = {
+  variant: { options: ["log", "terminal"], control: { type: "radio" } },
+  groupTools: { options: ["name", "any", "off"], control: { type: "radio" } },
+};
+
+/**
  * A host's table in the transcript: `{ type: "table", columns, rows, caption }`
  * draws a real table as a terminal draws one. Numbers print in Swiss format and
  * end their column; a table wider than the transcript scrolls inside itself.

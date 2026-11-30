@@ -38,5 +38,11 @@ export {
   type ChatTableColumn,
   type ChatTableProps,
 } from "./ChatTable";
-export { ChatTool, type ChatToolProps, type ChatToolStatus } from "./ChatTool";
+export {
+  ChatTool,
+  ChatToolGroup,
+  type ChatToolGroupProps,
+  type ChatToolProps,
+  type ChatToolStatus,
+} from "./ChatTool";
 export { type ChatPromptOptions, type UseChatPrompt, useChatPrompt } from "./useChatPrompt";

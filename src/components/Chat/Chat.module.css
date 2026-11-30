@@ -147,6 +147,14 @@
   min-inline-size: 0;
 }
 
+/* A new exchange: each user turn after the first starts a unit further down,
+   so the exchanges read apart. Two units in the terminal view (on top of the
+   one-unit gap between entries), one blank line in the log view, which has no
+   gap. */
+.message ~ .message[data-role="user"] {
+  margin-block-start: var(--sf-unit);
+}
+
 /* A block of a reply (text / tool / table / choices / tree / custom), one
    line under the block before it. */
 .part:not(:first-child) {
@@ -639,6 +647,14 @@
 
 .root[data-variant="log"] .part:not(:first-child) {
   margin-block-start: 0;
+}
+
+/* Tool calls apart from the reply: one blank line where the reply's text
+   meets a tool call (or a folded run) and where the calls end, so the prose
+   reads apart from the tooling. Calls in a row stay tight. */
+.root[data-variant="log"] .part:not([data-tool]) + .part[data-tool],
+.root[data-variant="log"] .part[data-tool] + .part:not([data-tool]) {
+  margin-block-start: var(--sf-unit);
 }
 
 /* The user's line: the sign in a two-cell column, the text beside it, its

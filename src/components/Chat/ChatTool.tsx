@@ -189,3 +189,132 @@ export const ChatTool = forwardRef<HTMLDivElement, ChatToolProps>(function ChatT
     </div>
   );
 });
+
+export interface ChatToolGroupProps extends Omit<HTMLAttributes<HTMLDivElement>, "title"> {
+  /** The calls of the run, in order. Each needs a `key`. */
+  calls: (ChatToolProps & { key: string })[];
+  /** Start with every call listed. Inside a `Chat`, Ctrl+O then drives it. */
+  defaultExpanded?: boolean;
+}
+
+/** A run of tool calls folded into one block: a line that names the tools and
+ *  counts the calls (`notes_delete ×28`), the run's status at its end, and
+ *  under it the latest call only. A press on the count, or Ctrl+O inside a
+ *  `Chat`, lists every call. The run is running while any call runs and
+ *  failed while any call failed; the line says how many failed. */
+export const ChatToolGroup = forwardRef<HTMLDivElement, ChatToolGroupProps>(function ChatToolGroup(
+  { calls, defaultExpanded = false, className, ...rest },
+  ref,
+) {
+  const shared = useContext(ChatExpandContext);
+  const log = useContext(ChatVariantContext) === "log";
+  const version = shared?.version ?? 0;
+  const [own, setOwn] = useState<{ version: number; open: boolean } | null>(null);
+  const open =
+    own && own.version === version
+      ? own.open
+      : version > 0 && shared
+        ? shared.expanded
+        : defaultExpanded;
+
+  // The tools by name, in the order they were first called.
+  const counts = new Map<ReactNode, number>();
+  for (const call of calls) counts.set(call.name, (counts.get(call.name) ?? 0) + 1);
+  const failed = calls.filter((call) => call.status === "error").length;
+  const status: ChatToolStatus = calls.some((call) => call.status === "running")
+    ? "running"
+    : failed > 0
+      ? "error"
+      : "done";
+  const earlier = calls.length - 1;
+  const shown = open ? calls : calls.slice(-1);
+
+  const names = [...counts].map(([name, n], i) => (
+    // biome-ignore lint/suspicious/noArrayIndexKey: the names never reorder
+    <span key={i}>
+      {i > 0 ? ", " : null}
+      <span className={styles.name}>{name}</span>
+      {n > 1 ? <span className={styles.args}> ×{n}</span> : null}
+    </span>
+  ));
+  const failedNote = failed > 0 ? <span className={styles.error}>{failed} failed</span> : null;
+  const toggle = (
+    <button
+      type="button"
+      className={styles.more}
+      aria-expanded={open}
+      aria-label={open ? "Show the latest call only" : `Show ${earlier} earlier calls`}
+      onClick={() => setOwn({ version, open: !open })}
+    >
+      {log
+        ? open
+          ? "fold"
+          : `+${earlier} earlier`
+        : open
+          ? `... (${calls.length} calls`
+          : `... (${earlier} earlier calls`}
+      {shared ? (
+        <span className={styles.keyHint}>
+          {log ? " · ctrl+o" : `, ctrl+o to ${open ? "collapse" : "expand"}`}
+        </span>
+      ) : null}
+      {log ? null : ")"}
+    </button>
+  );
+
+  const list = shown.map(({ key, ...call }) => <ChatTool key={key} {...call} />);
+
+  if (log) {
+    return (
+      <div
+        ref={ref}
+        {...rest}
+        className={cx(styles.log, styles.group, className)}
+        data-status={status}
+        data-expanded={open}
+      >
+        <div className={styles.groupCall}>
+          <span className={styles.call}>{names}</span>
+          {toggle}
+          <span className={styles.logStatus}>
+            {status === "running" ? (
+              <Spinner variant="braille" label="Running" className={styles.spinner} />
+            ) : (
+              <span className={styles.logMark} data-mark={status} aria-hidden="true">
+                {status === "error" ? (
+                  <Glyph slot="fail" fallback={X} size="0.85em" />
+                ) : (
+                  <Glyph slot="check" fallback={Check} size="0.85em" />
+                )}
+              </span>
+            )}
+            {failedNote}
+          </span>
+        </div>
+        <div className={styles.groupCalls}>{list}</div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      ref={ref}
+      {...rest}
+      className={cx(styles.group, className)}
+      data-status={status}
+      data-expanded={open}
+    >
+      <div className={styles.root} data-status={status}>
+        <div className={styles.call}>
+          {status === "running" ? (
+            <Spinner variant="braille" label="Running" className={styles.spinner} />
+          ) : null}
+          {names}
+          {failedNote ? <span className={styles.args}> · {failedNote}</span> : null}
+        </div>
+        {toggle}
+      </div>
+      {list}
+    </div>
+  );
+});

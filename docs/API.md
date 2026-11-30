@@ -693,7 +693,7 @@ A conversation window structured as a terminal agent's (after the pi coding agen
 | `renderPart` | `(part, ctx) => ReactNode` | n/a | Render a custom (non-built-in) part by `type`. Return null to skip. |
 | `onAction` | `(action: ChatAction) => void` | n/a | Fired when a user interacts with a choices / tree / custom block. |
 | `onError` | `(error: ChatErrorContext) => void` | n/a | Fired **once** when an error part appears in the transcript (a notification hook: log / toast / auto-retry). `ChatErrorContext` is `{ messageId, partId?, message, requestId? }`. A `retryable` error's Retry reports separately through `onAction` (`type: "error", value: "retry"`). |
-| `variant` | `"terminal" \| "log"` | `"terminal"` | How the transcript is set. `"terminal"`: entries one blank line apart, the user's turn and every tool call a band. `"log"`: a dense log for a panel; see **The log view** below. |
+| `variant` | `"terminal" \| "log"` | `"terminal"` | How the transcript is set. `"terminal"`: entries one blank line apart and exchanges two (each user turn after the first starts two units down), the user's turn and every tool call a band. `"log"`: a dense log for a panel; see **The log view** below. |
 | `fonts` | `{ text?, user?, code? }` | monospace throughout | The chat's faces, as CSS `font-family` values: `text` for the replies and the chrome (status lines, lists, prompts), `user` for the user's text and the editor (the text face when unset), `code` for code, inline code and tool calls (monospace when unset). Each unset face reads its variable, `--sf-chat-font`, `--sf-chat-font-user` and `--sf-chat-font-code`, so an app sets them once on an ancestor and the prop wins for one chat. Any face is sized to the system's x-height (`--sf-font-mono-adjust`), and a line mixing the text face with code stays one unit tall. The tree guides (`├─ │`) stay monospace whatever is chosen: they only line up in a fixed-width face. |
 | `frame` | `boolean` | `true`, `false` for the log | The chat's border. The log view is meant to fill a panel edge to edge, so it has none unless asked. |
 | `header` | `ReactNode` | n/a | A start banner at the top of the transcript: a title, the keys, what is loaded. It scrolls away with the transcript, as a terminal's first lines do. |
@@ -713,6 +713,7 @@ A conversation window structured as a terminal agent's (after the pi coding agen
 | `height` | `number \| string` | `calc(var(--sf-unit) * 20)` | Container height. |
 | `disabled` | `boolean` | n/a | Blocks submit (e.g. while streaming). The field stays editable. |
 | `reveal` | `false \| { mode?: "dramatic" \| "stream"; charIntervalMs?: number; tailLength?: number }` | n/a | How streaming assistant text is revealed. Omit for the default terminal reveal (dramatic, per-character). An object is forwarded to `StreamingTerminalText`: for a **live token stream**, pass `{ mode: "stream" }` so the text tracks the arriving tokens (only the shade tail shimmers) instead of lagging behind a fast source and then bursting at the end. `false` skips the reveal: streaming text renders as plain `Markdown`, landing exactly as tokens arrive (no shimmer). |
+| `groupTools` | `false \| "name" \| "any"` | `"name"` | Folds runs of tool calls. Three or more consecutive calls (to the same tool for `"name"`, to any tool for `"any"`) fold into one block: a line naming the tools with a count (`notes_delete ×28`), the run's status at its end (the spinner while a call runs, the failure mark and `n failed` when any call failed), and the latest call under it. A press on the count (`+27 earlier`) or Ctrl+O lists every call. `false` keeps every call on its own. |
 
 **Entries.** Every entry runs the full width of the column and starts at its
 start edge, whoever speaks; there are no bubbles, no right-aligned voice and no
@@ -738,7 +739,7 @@ starts with the editor's `>` sign and is set in the accent, so the two voices
 read apart with no band (the sign is hidden from assistive technology, left out
 of a copy and of the minimap's labels; `--sf-chat-user-fg` sets the colour), its
 wrapped lines under the text; a reply is indented two cells, under the text of the question.
-A tool call is one line: the call, then its status at the line's end (the
+Each user turn after the first starts a blank line down, so the exchanges read apart. A blank line also sets the reply's text apart from its tool calls, before the first call and after the last; calls in a row stay one line apart. A tool call is one line: the call, then its status at the line's end (the
 spinner while running, the check when done, the fail mark in the danger colour
 on a failure, then the `note`). Its output folds to one line under an elbow,
 `└ last line +11 lines` (the first line for `truncate: "head"`), and a press on
@@ -770,7 +771,7 @@ are the same in both views.
 **Keys.** Enter submits and Shift+Enter breaks the line. In an empty field Up
 and Down walk the user's earlier messages, as a shell's history does; a draft,
 or a recalled message that has been edited, keeps the arrows for its caret.
-Ctrl+O opens every tool block's output, and shuts them all on the next press.
+Ctrl+O opens every tool block's output and every folded run of calls, and shuts them all on the next press.
 Escape interrupts a run (`onInterrupt`). The component binds these on its own
 root; it listens to nothing outside itself. An open completion list or prompt
 takes Escape first: one press closes it, the next interrupts.
@@ -927,6 +928,7 @@ An assistant message can carry ordered **`parts`** instead of (or as well as) a 
 - `ChatBlock` (`{ title?, variant?, children }`): `variant="band"` (default) is the terminal's block, a full-width neutral band with half a unit of padding and the title printed as `[title]`; `"framed"` is a ruled panel with a title bar; `"plain"` brings no surface, padding or letterforms, leaving a block box and the part's own markup (the `title`, if given, is then one plain line). Each carries its value as `data-variant`.
 - `ChatTable` (`{ columns, rows, caption? }`): the table of the `table` part, for a part that adds something around it.
 - `ChatTool` (`{ name, args?, status?, output?, truncate?, lines?, note?, error?, defaultExpanded?, children? }`): the block of the `tool` part; `children` is a body of the host's own under the output (a diff, a table). Inside a `Chat` it follows Ctrl+O.
+- `ChatToolGroup` (`{ calls, defaultExpanded? }`): the folded run of calls that `groupTools` draws, for a host that renders its own parts; each entry of `calls` is a `ChatTool`'s props plus a `key`.
 
 `onAction` receives `{ messageId, partId?, type, value }`. `Chat` stays headless: the app decides what an interaction does (e.g. append the picked option as the next user turn and stream a reply).
 

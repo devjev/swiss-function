@@ -167,3 +167,26 @@
 .logBody {
   padding-inline-start: 4ch;
 }
+
+/* --- A run of calls folded into one block (ChatToolGroup) ------------------
+   Terminal: the group's line is a band like a call's, and the calls under it
+   are bands of their own, so the run reads as one long band. Log: the line
+   holds the names, the toggle and the status; the calls sit two cells in. */
+.group {
+  display: grid;
+}
+
+.groupCall {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  column-gap: 2ch;
+  align-items: start;
+}
+.groupCall .more {
+  inline-size: auto;
+  white-space: nowrap;
+}
+
+.groupCalls {
+  padding-inline-start: 2ch;
+}

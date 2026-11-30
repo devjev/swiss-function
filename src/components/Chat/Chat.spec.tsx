@@ -676,6 +676,90 @@ test("a press on a tool's marker expands that tool; Ctrl+O expands and collapses
   expect(await lines(second)).toBe(3);
 });
 
+const RUN: ChatMessage = {
+  id: "a1",
+  role: "assistant",
+  parts: [
+    { type: "tool", partId: "l", name: "notes_list", output: "28 blocks" },
+    ...Array.from({ length: 6 }, (_, i) => ({
+      type: "tool" as const,
+      partId: `d${i}`,
+      name: "notes_delete",
+      args: `{"id":"b${i}"}`,
+      output: `block ${i} stays`,
+      ...(i === 2 ? { status: "error" as const, error: "locked" } : {}),
+    })),
+    { type: "text", text: "Done." },
+  ],
+};
+
+for (const variant of ["terminal", "log"] as const) {
+  test(`${variant}: a run of calls to one tool folds into one block`, async ({ mount }) => {
+    const c = await mount(
+      <Chat messages={[RUN]} onSubmit={() => {}} height={700} variant={variant} />,
+    );
+    const log = c.getByTestId("chat-messages");
+    // The lone call stands; the run of six folds to its latest call.
+    await expect(log).toContainText("notes_list");
+    await expect(log).toContainText("notes_delete ×6");
+    await expect(log).toContainText("1 failed");
+    await expect(log).toContainText("block 5 stays");
+    await expect(log).not.toContainText("block 0 stays");
+    const toggle = log.getByRole("button", { name: "Show 5 earlier calls" });
+    await toggle.click();
+    await expect(log).toContainText("block 0 stays");
+    await expect(log).toContainText("Error: locked");
+    // Ctrl+O shuts it with every other block.
+    await c.locator("textarea").press("Control+o");
+    await c.locator("textarea").press("Control+o");
+    await expect(log).not.toContainText("block 0 stays");
+  });
+}
+
+test("groupTools={false} keeps every call", async ({ mount }) => {
+  const c = await mount(
+    <Chat messages={[RUN]} onSubmit={() => {}} height={700} groupTools={false} />,
+  );
+  const log = c.getByTestId("chat-messages");
+  await expect(log).toContainText("block 0 stays");
+  await expect(log).not.toContainText("×6");
+});
+
+test('variant="log": a blank line between the reply and the tool calls, none between calls', async ({
+  mount,
+}) => {
+  const msg: ChatMessage = {
+    id: "a1",
+    role: "assistant",
+    parts: [
+      { type: "text", text: "Looking." },
+      { type: "tool", partId: "a", name: "read", args: "a" },
+      { type: "tool", partId: "b", name: "grep", args: "b" },
+      { type: "text", text: "Found it." },
+    ],
+  };
+  const c = await mount(
+    <Chat messages={[msg]} onSubmit={() => {}} height={400} variant="log" reveal={false} />,
+  );
+  const gaps = await c.getByTestId("chat-messages").evaluate((el) => {
+    const parts = [...el.querySelectorAll("[data-tool]")].map(
+      (p) => p.parentElement?.children ?? [],
+    )[0] as HTMLCollection;
+    const rects = [...parts].map((p) => p.getBoundingClientRect());
+    return rects.slice(1).map((r, i) => Math.round(r.top - (rects[i] as DOMRect).bottom));
+  });
+  // One unit, measured: a probe one --sf-unit tall.
+  const unit = await c.evaluate((el) => {
+    const probe = document.createElement("div");
+    probe.style.blockSize = "var(--sf-unit)";
+    el.append(probe);
+    const h = probe.getBoundingClientRect().height;
+    probe.remove();
+    return h;
+  });
+  expect(gaps).toEqual([unit, 0, unit]);
+});
+
 test("a table part is a real table: numbers in Swiss format, ending their column", async ({
   mount,
 }) => {
@@ -926,7 +1010,7 @@ test("a reply is set as a terminal sets markdown: one size, fences kept, no boxe
   expect(m.bullet).toBe('"- "');
 });
 
-test("entries sit on the grid: a one-line turn is two units, entries one line apart", async ({
+test("entries sit on the grid: a one-line turn is two units, entries one line apart, exchanges two", async ({
   mount,
 }) => {
   const c = await mount(
@@ -949,7 +1033,8 @@ test("entries sit on the grid: a one-line turn is two units, entries one line ap
   expect(user.height).toBeCloseTo(2 * U, 0);
   expect(reply.height).toBeCloseTo(U, 0);
   expect(reply.top - user.bottom).toBeCloseTo(U, 0);
-  expect(next.top - reply.bottom).toBeCloseTo(U, 0);
+  // A new exchange starts two units down.
+  expect(next.top - reply.bottom).toBeCloseTo(2 * U, 0);
 });
 
 const LONG_TRANSCRIPT: ChatMessage[] = Array.from({ length: 40 }, (_, i) => ({
@@ -1648,7 +1733,7 @@ const LOG_SESSION: ChatMessage[] = [
   { id: "u2", role: "user", content: "Thanks" },
 ];
 
-test('variant="log": no blank lines and no bands; the user line starts with a sign, a reply is indented', async ({
+test('variant="log": no bands, a blank line only before a new exchange; the user line starts with a sign, a reply is indented', async ({
   mount,
 }) => {
   const c = await mount(
@@ -1676,7 +1761,8 @@ test('variant="log": no blank lines and no bands; the user line starts with a si
       toolBg: getComputedStyle(reply.querySelector("[data-status]") as Element).backgroundColor,
     };
   });
-  expect(shape.gaps).toEqual([0, 0]);
+  // The reply follows the question at once; the next question is a line down.
+  expect(shape.gaps).toEqual([0, U]);
   expect(shape.userBg).toBe("rgba(0, 0, 0, 0)");
   expect(shape.sign).toBe(">");
   expect(shape.replyIndent).toBe(shape.textIndent);
