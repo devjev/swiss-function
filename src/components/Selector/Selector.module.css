@@ -11,12 +11,14 @@
    width regardless of the space the container means to give it. This floor keeps
    a usable default field width; the `100%` above still lets a *definite* narrow
    cell clamp the control so it fills rather than overflows (issue #25 stays
-   fixed for cells >= this floor). `12rem` matches the dropdown's own
-   `min-width`, so field and popup share one floor. `compact` opts out: it is
-   deliberately `fit-content` to tuck into a toolbar. Set
-   `--sf-selector-min-inline-size: 0` to disable. */
+   fixed for cells >= this floor). The dropdown is as wide as the field, so
+   the floor is also the narrowest dropdown. `compact` sizes to its content
+   once something is selected, but keeps the same floor while empty, or it
+   would shrink to a few pixels. Set `--sf-selector-min-inline-size: 0` to
+   disable. */
 .root[data-layout="panel"],
-.root[data-layout="inline"] {
+.root[data-layout="inline"],
+.root[data-layout="compact"] {
   min-inline-size: var(--sf-selector-min-inline-size, calc(var(--sf-unit) * 8));
 }
 
