@@ -739,13 +739,16 @@ while the call is folded, in both views, so a long argument list (a JSON
 payload) does not fill the transcript. When the cut hides something, the line is
 a button that shows it whole; Ctrl+O unfolds it with the output.
 
-**The log view.** `variant="log"` spends no line on spacing: no blank line
-between entries or between the parts of a reply, and no bands. The user's line
-starts with the editor's `>` sign and is set in the accent, so the two voices
-read apart with no band (the sign is hidden from assistive technology, left out
-of a copy and of the minimap's labels; `--sf-chat-user-fg` sets the colour), its
-wrapped lines under the text; a reply is indented two cells, under the text of the question.
-Each user turn after the first starts a blank line down, so the exchanges read apart. A blank line also sets the reply's text apart from its tool calls, before the first call and after the last; calls in a row stay one line apart. A tool call is one line: the call, then its status at the line's end (the
+**The log view.** `variant="log"` has no bands and few blank lines. Each user
+turn after the first starts a blank line down, so the exchanges read apart; a
+reply follows its question on the next line. A blank line also sets the reply's
+text apart from its tool calls, before the first call and after the last; calls
+in a row stay one line apart. The user's line starts with the editor's `>` sign
+and is set in the accent, so the two voices read apart with no band (the sign
+is hidden from assistive technology, left out of a copy and of the minimap's
+labels; `--sf-chat-user-fg` sets the colour), its wrapped lines under the text;
+a reply is indented two cells, under the text of the question. A tool call is
+one line: the call, then its status at the line's end (the
 spinner while running, the check when done, the fail mark in the danger colour
 on a failure, then the `note`). Its output folds to one line under an elbow,
 `└ last line +11 lines` (the first line for `truncate: "head"`), and a press on
@@ -753,7 +756,8 @@ on a failure, then the `note`). Its output folds to one line under an elbow,
 danger colour. A `ChatBlock` band loses its surface and padding and keeps its
 `[title]`. Code in a reply shows as code: highlighted, one cell in, without the
 fence lines, and with a blank line after it even where it ends the text, so the
-next block or question does not run into it (the view sets
+next block does not run into it; a reply that ends in code is still one blank
+line above the next question, not two (the view sets
 `--sf-prose-code-fence: none`, `--sf-prose-code-indent: 1ch` and
 `--sf-prose-code-after: var(--sf-unit)`). Paragraphs inside a
 reply keep their blank line, which is the reply's own structure. The chat has no frame by default (`frame` brings it back), and
@@ -968,7 +972,7 @@ The panel **header acts as an icon bar**: it always carries the fullscreen toggl
 | `children` | `ReactNode` | n/a | The main app content (gets pushed; render your open/close toggle here). |
 | `side` | `"left" \| "right" \| "top" \| "bottom"` | `"right"` | Edge the panel sits on. |
 | `open` / `defaultOpen` / `onOpenChange` | n/a | n/a | Panel open state. |
-| `title` | `ReactNode` | n/a | Caption shown at the left of the panel header. The header also carries a fullscreen toggle (pops the panel to a viewport overlay; Escape exits) and a close button (collapses the panel) on the right. |
+| `title` | `ReactNode` | n/a | Caption shown at the left of the panel header. The header also carries a fullscreen toggle (pops the panel to a viewport overlay; Escape exits) and a close button (collapses the panel, and leaves full screen first) on the right. A closed drawer never shows full screen, and its panel is inert as SplitPane's is. |
 | `resizable` | `boolean` | `true` | Drag the divider to resize; `false` = fixed panel, no divider. |
 | `defaultSize` | `number` | `360` | Panel size in px (remembered across open/close). |
 | `minSize` / `maxSize` | `number` | n/a | px clamps. |
@@ -3751,7 +3755,9 @@ Responsive multi-column layout. Wide: equal-width columns side by side. When its
 **container** (not the viewport) is narrower than `collapseAt`, it collapses to
 either a vertical accordion or a tab switcher so you move between columns. Detection
 is container-width via `ResizeObserver` (the shared `useCollapse` hook), so it works
-inside sidebars/split layouts, not just full width.
+inside sidebars/split layouts, not just full width. In a subtree hidden with
+`display: none` (a tab panel kept mounted) it keeps its layout, and measures
+again when shown.
 
 `Reflow.Root` props (a discriminated union on `collapseMode`; extends `HTMLAttributes<HTMLDivElement>`):
 
@@ -4089,7 +4095,7 @@ hook, to embed a spinner inline in any component without the wrapper.
 
 `import { SplitPane } from "@tarassov-ch/swiss-function/split-pane"`
 
-A resizable split layout: a `SplitPane.Main` region and a collapsible `SplitPane.Panel` that **pushes** the main content aside (in document flow, not an overlay). Drag the divider to resize; closed → the panel collapses to zero and Main reclaims the space. Fills its parent, so give the parent a height.
+A resizable split layout: a `SplitPane.Main` region and a collapsible `SplitPane.Panel` that **pushes** the main content aside (in document flow, not an overlay). Drag the divider to resize; closed → the panel collapses to zero and Main reclaims the space. A closed panel is `inert`: its content stays mounted, so its state survives, but it is out of the tab order and the accessibility tree. It turns inert as it starts to close and stops as it starts to open. Fills its parent, so give the parent a height.
 
 **Parts:** `SplitPane` (root), `SplitPane.Main`, `SplitPane.Panel`. Also exports a `useSplitPane()` hook (`{ side, open, size, setOpen }`) for a close button inside the panel.
 

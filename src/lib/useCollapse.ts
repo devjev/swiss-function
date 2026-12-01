@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from "react";
+import { hasBox } from "./useCssPx";
 
 export interface UseCollapseOptions {
   /**
@@ -42,7 +43,9 @@ export function resolveThresholdPx(el: HTMLElement, collapseAt: number | string)
  *
  * SSR-safe: defaults to `collapsed=false` (wide) and guards `ResizeObserver`.
  * The synchronous first measure in the ref callback runs before paint, so a
- * genuinely narrow container never flashes its wide layout.
+ * genuinely narrow container never flashes its wide layout. While the element
+ * has no box (in a `display: none` subtree, such as a hidden tab panel)
+ * `collapsed` keeps its value; it is measured again when the element shows.
  */
 export function useCollapse<E extends HTMLElement = HTMLElement>({
   collapseAt = DEFAULT_COLLAPSE_AT,
@@ -55,13 +58,15 @@ export function useCollapse<E extends HTMLElement = HTMLElement>({
 
   const measure = useCallback(() => {
     const el = elRef.current;
-    if (!el) return;
-    let cache = thresholdCache.current;
-    if (!cache || cache.key !== collapseAt) {
-      cache = { key: collapseAt, px: resolveThresholdPx(el, collapseAt) };
-      thresholdCache.current = cache;
-    }
-    setCollapsed(el.getBoundingClientRect().width < cache.px);
+    // An element with no box (in a hidden tab panel, say) measures 0, and so
+    // does the probe: keep the last answer. The observer fires again when the
+    // element is shown.
+    if (!el || !hasBox(el)) return;
+    const cached = thresholdCache.current;
+    const px = cached?.key === collapseAt ? cached.px : resolveThresholdPx(el, collapseAt);
+    // A probe of 0px is not kept: it may only mean the tokens have not loaded.
+    if (px > 0) thresholdCache.current = { key: collapseAt, px };
+    setCollapsed(el.getBoundingClientRect().width < px);
   }, [collapseAt]);
 
   // The observer lives in the ref callback, NOT a mount effect: consumers may

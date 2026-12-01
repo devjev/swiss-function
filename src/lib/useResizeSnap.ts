@@ -12,10 +12,14 @@
  *     self-amplifying grow/shrink loop.
  *   - The ResizeObserver's spec-mandated initial notification is skipped, so
  *     mounting doesn't look like a user resize.
+ *   - A control with no box (in a hidden tab panel, say) measures 0 and is
+ *     left alone: snapped then, it would shrink to one unit. A control that
+ *     mounts hidden takes its first snap when it is shown.
  *
  *  Inert when the wrapper has no resizable descendant. */
 
 import { type RefObject, useEffect } from "react";
+import { hasBox } from "./useCssPx";
 
 const SETTLE_MS = 100;
 
@@ -41,16 +45,25 @@ export function useResizeSnap(wrapperRef: RefObject<HTMLElement | null>, enabled
       const lh = Number.parseFloat(getComputedStyle(el).lineHeight);
       return Number.isFinite(lh) && lh > 0 ? lh : 24;
     };
-    const snap = () => {
+    /** Whether it could measure, and so snapped. */
+    const snap = (): boolean => {
+      if (!hasBox(el)) return false;
       const units = Math.max(1, Math.round(el.getBoundingClientRect().height / unitPx()));
       el.style.height = `calc(${units} * var(--sf-unit))`;
+      return true;
     };
 
-    snap(); // whole-unit default height on first paint
+    let snapped = snap(); // whole-unit default height on first paint
 
     let first = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const ro = new ResizeObserver(() => {
+      if (!snapped) {
+        // Mounted hidden: the default height waits for the first box.
+        snapped = snap();
+        first = false;
+        return;
+      }
       if (first) {
         first = false; // skip the spec-mandated initial notification
         return;

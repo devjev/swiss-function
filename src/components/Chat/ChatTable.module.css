@@ -15,8 +15,13 @@
 }
 
 /* Ruled like box drawing: a line around every cell. Each row is one line of
-   the grid, its rule taken out of the line, so n rows are n units and one
-   pixel (the top rule). */
+   the grid, so n rows are n units and what follows the table stays on the
+   grid. The rules across the table are inset shadows, which take no height.
+   Borders take height: the table's outer ones add a pixel to it, and the
+   browser rounds a border to whole device pixels, so at a scale where a CSS
+   pixel is not a whole number of them (a 105% display) a row of a line 1px
+   short of a unit and its 1px rule is not a unit. The rules down the table
+   are borders, which take only width. */
 .table {
   inline-size: auto;
   border-collapse: collapse;
@@ -35,11 +40,19 @@
 
 .table :where(th, td) {
   padding: 0 1ch;
-  border: 1px solid var(--sf-color-border);
-  line-height: calc(var(--sf-leading-base) - 1px);
+  border-inline: 1px solid var(--sf-color-border);
+  box-shadow: inset 0 -1px 0 var(--sf-color-border);
+  line-height: var(--sf-leading-base);
   text-align: start;
   vertical-align: top;
   white-space: nowrap;
+}
+
+/* The heading row draws the table's top rule too. */
+.table thead :where(th) {
+  box-shadow:
+    inset 0 1px 0 var(--sf-color-border),
+    inset 0 -1px 0 var(--sf-color-border);
 }
 
 .table th {

@@ -1887,3 +1887,21 @@ test.describe("with a finger", () => {
     await expect(page.getByTestId("active-id")).toHaveText("w1b");
   });
 });
+
+test("a hidden strip keeps its orientation", async ({ mount, page }) => {
+  const host = await mount(
+    <div>
+      <WindowArrayHarness />
+    </div>,
+  );
+  const root = page.getByTestId("window-array");
+  await expect(root).toHaveAttribute("data-orientation", "horizontal");
+  // Hidden, as in a tab panel, the root measures 0: narrower than the breakpoint.
+  await host.evaluate((el) => {
+    (el as HTMLElement).style.display = "none";
+  });
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  await expect(root).toHaveAttribute("data-orientation", "horizontal");
+});

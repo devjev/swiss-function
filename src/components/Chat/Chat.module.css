@@ -626,9 +626,10 @@
 }
 
 /* --- The log variant -----------------------------------------------------
-   A dense log: no blank lines between entries or the parts of a reply, no
-   bands. The user's line starts with an accent `>` (the editor's own sign), a
-   reply is indented two cells under it, and the blocks inside a reply drop
+   A dense log: no bands and few blank lines (one above each user turn but the
+   first, from the rule for a new exchange, and one around a reply's tool
+   calls). The user's line starts with an accent `>` (the editor's own sign),
+   a reply is indented two cells under it, and the blocks inside a reply drop
    their bands (ChatTool and ChatBlock read the variant from the chat). */
 .root[data-frame="false"] {
   border: 0;
@@ -669,6 +670,14 @@
   padding: 0;
   background-color: transparent;
   color: var(--sf-chat-user-fg, var(--sf-color-primary));
+}
+/* The blank line above a user turn (the new-exchange rule) is the space after
+   the reply before it: a code block that ends
+   the reply keeps no blank line of its own (an unset `--sf-prose-code-after`
+   falls back to the terminal markdown's default, nothing after the last
+   block), so the gap stays one line. */
+.root[data-variant="log"] .message:has(+ .userMessage) > :last-child {
+  --sf-prose-code-after: initial;
 }
 .userSign {
   font-family: var(--sf-chat-font-user, var(--sf-chat-font, var(--sf-font-mono)));

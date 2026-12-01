@@ -508,6 +508,10 @@ The library runs on a phone with the same components. These rules keep it so<!--
   panel under `overlayAt`, `Prose` stacks its outline, `Calendar` shows fewer
   days, `Grid minColumnWidth` reflows its columns. Only a fixed overlay
   follows the viewport (`Dialog fullscreen="narrow"`, via `useMediaQuery`).
+  An element in a `display: none` subtree (a tab panel kept mounted) measures
+  0, and so does a probe inside it: such a measure decides nothing and is not
+  cached (`hasBox` in `lib/useCssPx`), and the last state holds until the
+  element shows.
 - **Table columns hold their width on touch.** A column squeezed to its
   minimum on a phone shows an ellipsis in every cell, and the table scrolls
   anyway. `DataTable` and `Explorer` keep each column at its width on a coarse

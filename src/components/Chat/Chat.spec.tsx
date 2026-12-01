@@ -780,7 +780,10 @@ test("a table part is a real table: numbers in Swiss format, ending their column
       netHead: cs("Net").textAlign,
       share: cs("41%").textAlign,
       font: cs("CH A acc").fontFamily,
-      rule: cs("CH A acc").borderTopWidth,
+      // The rules down the table are borders, those across it inset shadows.
+      side: cs("CH A acc").borderInlineStartWidth,
+      across: cs("CH A acc").boxShadow,
+      top: cs("Net").boxShadow,
       rowHeight: (cell("CH A acc").parentElement as HTMLElement).getBoundingClientRect().height,
     };
   });
@@ -789,10 +792,81 @@ test("a table part is a real table: numbers in Swiss format, ending their column
   expect(cells.netHead).toBe("end");
   expect(cells.share).toBe("end");
   expect(cells.font).toContain("monospace");
-  expect(cells.rule).toBe("1px");
-  // One line of the grid per row, its rule included.
-  expect(cells.rowHeight).toBeCloseTo(U, 0);
+  expect(cells.side).toBe("1px");
+  expect(cells.across).toMatch(/0px -1px 0px 0px inset/);
+  expect(cells.top).toMatch(/0px 1px 0px 0px inset.*0px -1px 0px 0px inset/);
+  // One line of the grid per row, its rules included.
+  expect(cells.rowHeight).toBe(U);
 });
+
+const GRID_TABLE: ChatMessage[] = [
+  { id: "q", role: "user", content: "How do my projects stand?" },
+  {
+    id: "a",
+    role: "assistant",
+    parts: [
+      { type: "text", text: "Five are active:" },
+      {
+        type: "table",
+        columns: [
+          { key: "name", label: "Project" },
+          { key: "status", label: "Status" },
+        ],
+        rows: ["Tavira", "Budget 2027", "Atlas", "Kestrel", "Halden"].map((name) => ({
+          name,
+          status: "on track",
+        })),
+      },
+      { type: "text", text: "After the table." },
+    ],
+  },
+];
+
+// A 1px border is 1px only where a CSS pixel is a whole number of device
+// pixels; at 105% it was thinner, and the rows were 19.955px apart.
+for (const zoom of [1, 1.05]) {
+  test(`a table keeps the grid: rows a unit apart, what follows on the grid (zoom ${zoom})`, async ({
+    mount,
+  }) => {
+    const c = await mount(
+      <div style={{ zoom }}>
+        <Chat variant="log" messages={GRID_TABLE} onSubmit={() => {}} height={600} />
+      </div>,
+    );
+    const m = await c.evaluate((root) => {
+      const top = (el: Element) => el.getBoundingClientRect().top;
+      const base = top(root.querySelector("[data-role]") as Element);
+      const table = root.querySelector("table") as HTMLTableElement;
+      const after = [...root.querySelectorAll("p")].find(
+        (p) => p.textContent === "After the table.",
+      ) as HTMLElement;
+      // Where the text sits in its line: a cell's against a line of the reply.
+      const textTop = (el: Element) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getBoundingClientRect().top - top(el);
+      };
+      const cell = table.querySelector("td") as HTMLElement;
+      return {
+        rows: [...table.rows].map((row) => top(row) - base),
+        height: table.getBoundingClientRect().height,
+        after: top(after) - base,
+        cellText: textTop(cell),
+        lineText: textTop(after),
+      };
+    });
+    const unit = U * zoom;
+    const onGrid = (y: number) => Math.abs(y / unit - Math.round(y / unit));
+    for (const [i, y] of m.rows.entries()) {
+      expect(y - (m.rows[0] ?? 0)).toBeCloseTo(i * unit, 2);
+      expect(onGrid(y)).toBeLessThan(0.001);
+    }
+    // A heading and five rows: six units, no pixel more.
+    expect(m.height).toBeCloseTo(6 * unit, 2);
+    expect(onGrid(m.after)).toBeLessThan(0.001);
+    expect(m.cellText).toBeCloseTo(m.lineText, 1);
+  });
+}
 
 test("a table wider than the transcript scrolls inside itself, and is then reachable by keyboard", async ({
   mount,
@@ -1959,6 +2033,46 @@ test("in the log view code sits one cell in, with a blank line after it where it
   });
   expect(m.indent).toBeCloseTo(1, 1);
   expect(m.gap).toBe(U);
+});
+
+test("in the log view a reply that ends in code is one line above the next turn, not two", async ({
+  mount,
+}) => {
+  const c = await mount(
+    <Chat
+      variant="log"
+      messages={[
+        { id: "u1", role: "user", content: "Show me" },
+        {
+          id: "a1",
+          role: "assistant",
+          parts: [
+            { type: "text", text: "```ts\nconst a = 1;\n```\n\nThen:\n\n```ts\nconst b = 2;\n```" },
+          ],
+        },
+        { id: "u2", role: "user", content: "Next" },
+        { id: "a2", role: "assistant", content: "```ts\nconst c = 3;\n```" },
+        { id: "u3", role: "user", content: "Done" },
+      ]}
+      onSubmit={() => {}}
+    />,
+  );
+  const m = await c.getByTestId("chat-messages").evaluate((el) => {
+    const top = (e: Element) => Math.round(e.getBoundingClientRect().top);
+    const bottom = (e: Element) => Math.round(e.getBoundingClientRect().bottom);
+    const pres = [...el.querySelectorAll("pre")];
+    const users = [...el.querySelectorAll('[data-role="user"]')];
+    return {
+      // Code inside the reply keeps its line before the next paragraph.
+      inner: top(el.querySelector("p") as Element) - bottom(pres[0] as Element),
+      // With parts and without (the legacy single string).
+      afterParts: top(users[1] as Element) - bottom(pres[1] as Element),
+      afterString: top(users[2] as Element) - bottom(pres[2] as Element),
+    };
+  });
+  expect(m.inner).toBe(U);
+  expect(m.afterParts).toBe(U);
+  expect(m.afterString).toBe(U);
 });
 
 test("in the log view the user's text is set in the accent, the reply in ink", async ({

@@ -12,6 +12,13 @@ export function measureCssLength(parent: HTMLElement, value: string): number {
   return w;
 }
 
+/** Whether `el` has a box to measure. An element in a `display: none`
+ *  subtree (a hidden tab panel, say) or out of the document has none: it
+ *  measures 0 whatever room it will have, and so does a probe inside it. */
+export function hasBox(el: Element): boolean {
+  return el.getClientRects().length > 0;
+}
+
 /** One `--sf-unit` in px at the default (compact) density: the value a
  *  component assumes before it has measured the real one. */
 export const DEFAULT_UNIT_PX = 20;

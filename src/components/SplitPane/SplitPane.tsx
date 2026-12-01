@@ -13,6 +13,7 @@ import {
 import { cx } from "../../lib/cx";
 import { hitArea } from "../../lib/hitArea";
 import { resolveThresholdPx } from "../../lib/useCollapse";
+import { hasBox } from "../../lib/useCssPx";
 import { type DragDelta, usePointerDrag } from "../../lib/usePointerDrag";
 import styles from "./SplitPane.module.css";
 
@@ -87,11 +88,12 @@ export interface SplitPanelProps extends HTMLAttributes<HTMLDivElement> {}
 
 /** The side panel — sized to `size` when open, collapsed to 0 when closed. */
 const Panel = forwardRef<HTMLDivElement, SplitPanelProps>(function SplitPanel(
-  { className, style, ...rest },
+  { className, style, inert, ...rest },
   ref,
 ) {
   const ctx = useContext(SplitContext);
-  const size = ctx?.open ? (ctx?.size ?? 0) : 0;
+  const open = ctx?.open ?? false;
+  const size = open ? (ctx?.size ?? 0) : 0;
   const vertical = ctx?.side === "top" || ctx?.side === "bottom";
   const sizeProp = vertical ? "blockSize" : "inlineSize";
   return (
@@ -99,6 +101,11 @@ const Panel = forwardRef<HTMLDivElement, SplitPanelProps>(function SplitPanel(
       {...rest}
       ref={ref}
       className={cx(styles.panel, className)}
+      // A closed panel keeps its content mounted, so its state survives, and
+      // inert takes that content out of the tab order and the accessibility
+      // tree. It turns inert as the panel starts to close and stops as it
+      // starts to open, so the content can take focus while the panel grows.
+      inert={inert || !open ? true : undefined}
       style={{ [sizeProp]: `${size}px`, ...style }}
     />
   );
@@ -202,19 +209,22 @@ export const SplitPaneRoot = forwardRef<HTMLDivElement, SplitPaneProps>(function
   const thresholdCache = useRef<{ key: number | string; px: number } | null>(null);
   const measure = useCallback(
     (el: HTMLDivElement) => {
+      // A container with no box (in a hidden tab panel, say) measures 0, and
+      // so does the probe: keep the last extent and overlay state. The
+      // observer fires again when the container is shown.
+      if (!hasBox(el)) return;
       const next = verticalAxis ? el.clientHeight : el.clientWidth;
       setContainerPx((prev) => (Math.abs(prev - next) < 0.5 ? prev : next));
       if (overlayAt === false) {
         setOverlay(false);
         return;
       }
-      let cache = thresholdCache.current;
-      if (!cache || cache.key !== overlayAt) {
-        cache = { key: overlayAt, px: resolveThresholdPx(el, overlayAt) };
-        thresholdCache.current = cache;
-      }
+      const cached = thresholdCache.current;
+      const px = cached?.key === overlayAt ? cached.px : resolveThresholdPx(el, overlayAt);
+      // A probe of 0px is not kept: it may only mean the tokens have not loaded.
+      if (px > 0) thresholdCache.current = { key: overlayAt, px };
       // A container not laid out yet (0) is not a narrow one.
-      setOverlay(next > 0 && next < cache.px);
+      setOverlay(next > 0 && next < px);
     },
     [verticalAxis, overlayAt],
   );

@@ -3,6 +3,7 @@ import type { CSSProperties, HTMLAttributes, KeyboardEvent, ReactNode } from "re
 import { forwardRef, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { cx } from "../../lib/cx";
 import { hitArea } from "../../lib/hitArea";
+import { hasBox } from "../../lib/useCssPx";
 import { usePointerDrag } from "../../lib/usePointerDrag";
 import styles from "./Grid.module.css";
 
@@ -313,7 +314,9 @@ const GridRoot = forwardRef<HTMLElement, GridProps>(function Grid(props, ref) {
   // resize, and applied overrides.
   const measure = useCallback(() => {
     const grid = gridRef.current;
-    if (!isResizable || !grid) return;
+    // A grid with no box (in a hidden tab panel, say) has no resolved tracks:
+    // keep the last measure, and measure again when it is shown.
+    if (!isResizable || !grid || !hasBox(grid)) return;
     const col = resizeCols ? measureAxis(grid, "col") : null;
     const row = resizeRows ? measureAxis(grid, "row") : null;
     setMeasured({

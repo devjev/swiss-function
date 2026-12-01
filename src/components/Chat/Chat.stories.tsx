@@ -580,8 +580,8 @@ export const Session: Story = () => {
 };
 
 /**
- * The same session in the log view (`variant="log"`): no blank lines and no
- * bands. The user's line starts with an accent `>`, a reply is indented under
+ * The same session in the log view (`variant="log"`): no bands and few blank
+ * lines. The user's line starts with an accent `>`, a reply is indented under
  * it, and a tool call is one line with its status at the end, its output folded
  * to one line (a press on `+N lines` or Ctrl+O opens it). The chat has no frame,
  * so it fills whatever holds it; here the story draws a border around it.

@@ -273,7 +273,12 @@ function PanelHeader({
         <button
           type="button"
           className={styles.iconButton}
-          onClick={() => setOpen(false)}
+          onClick={() => {
+            // Closing leaves full screen too, which gives the page its scroll
+            // back; the drawer opens as a panel the next time.
+            if (expanded) onToggleFullscreen();
+            setOpen(false);
+          }}
           aria-label="Close"
         >
           <Glyph slot="close" fallback={X} size={CHROME_ICON_SIZE} />
@@ -390,6 +395,20 @@ export const ChatDrawer = forwardRef<HTMLDivElement, ChatDrawerProps>(function C
     defaultExpanded,
     onExpandedChange,
   });
+
+  // The open state, kept here as well as in SplitPane, so that a closed drawer
+  // never shows full screen: SplitPane makes a closed panel inert, and a
+  // full-screen panel would stay on screen with nothing in it to reach.
+  const [openState, setOpenState] = useState(defaultOpen ?? false);
+  const isOpen = open ?? openState;
+  const changeOpen = useCallback(
+    (next: boolean) => {
+      if (open === undefined) setOpenState(next);
+      onOpenChange?.(next);
+    },
+    [open, onOpenChange],
+  );
+  const fullscreen = expanded && isOpen;
 
   // Centered mode: the body column's width. Dragging an edge keeps that edge
   // under the pointer while the opposite edge mirrors the move, so the column
@@ -581,21 +600,20 @@ export const ChatDrawer = forwardRef<HTMLDivElement, ChatDrawerProps>(function C
     ...(wash !== undefined && { "--cd-wash": wash === false ? "transparent" : wash }),
     // Override SplitPane's inline size so the fullscreen overlay (inset:0) fills
     // the viewport. SplitPane spreads our style after its own, so this wins.
-    ...(expanded && { inlineSize: "auto", blockSize: "auto" }),
+    ...(fullscreen && { inlineSize: "auto", blockSize: "auto" }),
     // And its place: in a narrow container SplitPane lays the panel over the
     // main pane with `position: absolute` from a more specific rule than the
     // fullscreen class, which kept full screen inside the container on a phone,
     // the one place it matters most.
-    ...(expanded && { position: "fixed", inset: 0 }),
+    ...(fullscreen && { position: "fixed", inset: 0 }),
   } as CSSProperties;
 
   return (
     <SplitPane
       ref={ref}
       side={side}
-      open={open}
-      defaultOpen={defaultOpen}
-      onOpenChange={onOpenChange}
+      open={isOpen}
+      onOpenChange={changeOpen}
       resizable={resizable}
       defaultSize={defaultSize}
       minSize={minSize}
@@ -605,7 +623,7 @@ export const ChatDrawer = forwardRef<HTMLDivElement, ChatDrawerProps>(function C
       <SplitPane.Main>{children}</SplitPane.Main>
       <SplitPane.Panel
         ref={panelRef}
-        className={cx(styles.panel, expanded && styles.fullscreen)}
+        className={cx(styles.panel, fullscreen && styles.fullscreen)}
         data-variant={variant}
         data-keyboard={keyboard.open || undefined}
         style={panelStyle}

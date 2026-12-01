@@ -283,3 +283,26 @@ test("re-supplying rows resets pinned overrides", async ({ mount, page }) => {
   );
   await expect.poll(async () => (await template()).trim().split(/\s+/)[0]).not.toMatch(/px$/);
 });
+
+test("a hidden resizable grid keeps its gutters where they were", async ({ mount, page }) => {
+  const host = await mount(
+    <div>
+      <Grid columns={2} resizable="columns" style={{ width: 400 }}>
+        <div>a</div>
+        <div>b</div>
+      </Grid>
+    </div>,
+  );
+  const gutter = host.locator('[data-axis="col"]');
+  await expect(gutter).toHaveCount(1);
+  const left = await gutter.evaluate((el) => (el as HTMLElement).style.left);
+  // Hidden, as in a tab panel: the grid has no tracks to measure.
+  await host.evaluate((el) => {
+    (el as HTMLElement).style.display = "none";
+  });
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  await expect(gutter).toHaveCount(1);
+  expect(await gutter.evaluate((el) => (el as HTMLElement).style.left)).toBe(left);
+});

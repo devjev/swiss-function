@@ -26,6 +26,7 @@ import { hitArea } from "../../lib/hitArea";
 import { Glyph } from "../../lib/icons";
 import type { ControlSurface } from "../../lib/surface";
 import { curveStyle, surfaceClass } from "../../lib/surface";
+import { hasBox } from "../../lib/useCssPx";
 import { useLazyModule } from "../../lib/useLazyModule";
 import { usePointerDrag } from "../../lib/usePointerDrag";
 import { Button } from "../Button";
@@ -447,6 +448,10 @@ const Root = forwardRef<HTMLElement, WindowArrayProps>(function WindowArray(
     const root = rootRef.current;
     if (!root) return;
     const observer = new ResizeObserver((entries) => {
+      // A root with no box (in a hidden tab panel, say) measures 0, which
+      // would turn the strip vertical while nobody sees it: keep the
+      // orientation until the root is shown.
+      if (!hasBox(root)) return;
       const width = entries[0]?.contentRect.width ?? root.clientWidth;
       setMeasuredNarrow(width < verticalBelow);
     });

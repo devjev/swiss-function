@@ -1,5 +1,15 @@
 import { expect, test } from "@playwright/experimental-ct-react";
+import type { Page } from "@playwright/test";
 import { SplitPane } from "./SplitPane";
+
+/** Whether Chromium's accessibility tree exposes a node of this name.
+ *  Playwright's role queries do not honour `inert`, so this asks the browser. */
+async function exposed(page: Page, name: string): Promise<boolean> {
+  const cdp = await page.context().newCDPSession(page);
+  const { nodes } = await cdp.send("Accessibility.getFullAXTree");
+  await cdp.detach();
+  return nodes.some((node) => !node.ignored && node.name?.value === name);
+}
 
 test("open shows the panel + a divider; closed collapses the panel", async ({ mount, page }) => {
   const c = await mount(
@@ -217,4 +227,96 @@ test("overlayAt={false} keeps pushing at every width", async ({ mount }) => {
   await expect(c.getByRole("separator")).toBeVisible();
   const main = await c.getByTestId("main").boundingBox();
   expect(main?.width).toBeLessThan(120);
+});
+
+test("mounted hidden, as in a tab panel, it overlays once shown in a narrow container", async ({
+  mount,
+}) => {
+  const c = await mount(<div style={{ display: "none" }}>{narrow()}</div>);
+  await c.evaluate((el) => {
+    (el as HTMLElement).style.display = "";
+  });
+  await expect(c.getByRole("separator")).toHaveCount(0);
+  await expect
+    .poll(() => c.getByTestId("panel").evaluate((el) => getComputedStyle(el).position))
+    .toBe("absolute");
+});
+
+// --- A closed panel is out of reach -------------------------------------------
+
+const withField = (open: boolean, props: { overlayAt?: number | false } = {}) => (
+  <div style={{ inlineSize: 700, blockSize: 300 }}>
+    <button type="button">before</button>
+    <SplitPane open={open} side="right" defaultSize={300} {...props}>
+      <SplitPane.Main>
+        <button type="button">in main</button>
+      </SplitPane.Main>
+      <SplitPane.Panel data-testid="panel">
+        <input aria-label="Draft" />
+      </SplitPane.Panel>
+    </SplitPane>
+    <button type="button">after</button>
+  </div>
+);
+
+test("a closed panel is inert: Tab passes it and it leaves the accessibility tree", async ({
+  mount,
+  page,
+}) => {
+  const c = await mount(withField(false));
+  const panel = c.getByTestId("panel");
+  await expect(panel).toHaveAttribute("inert", "");
+  // Still mounted, so its state survives.
+  await expect(panel.locator("input")).toHaveCount(1);
+  await c.getByRole("button", { name: "in main" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(c.getByRole("button", { name: "after" })).toBeFocused();
+  expect(await exposed(page, "Draft")).toBe(false);
+  expect(await exposed(page, "in main")).toBe(true);
+});
+
+test("closing makes the panel inert at once; opening lifts it at once, the content kept", async ({
+  mount,
+  page,
+}) => {
+  const c = await mount(withField(true));
+  const panel = c.getByTestId("panel");
+  const field = c.getByRole("textbox", { name: "Draft" });
+  await expect(panel).not.toHaveAttribute("inert");
+  await field.fill("half a sentence");
+
+  await c.update(withField(false));
+  // Inert while it still animates closed.
+  await expect(panel).toHaveAttribute("inert", "");
+  expect(await panel.evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThan(2);
+  await page.waitForTimeout(320);
+
+  await c.update(withField(true));
+  // Not inert while it animates open: the field takes focus at once.
+  const opening = await panel.evaluate((el) => {
+    const input = el.querySelector("input") as HTMLInputElement;
+    input.focus();
+    return {
+      inert: (el as HTMLElement).inert,
+      focused: document.activeElement === input,
+      width: el.getBoundingClientRect().width,
+      value: input.value,
+    };
+  });
+  expect(opening.inert).toBe(false);
+  expect(opening.focused).toBe(true);
+  expect(opening.width).toBeLessThan(300);
+  expect(opening.value).toBe("half a sentence");
+});
+
+test("an overlaid panel closed by Escape is inert", async ({ mount, page }) => {
+  const c = await mount(narrow());
+  const panel = c.getByTestId("panel");
+  await expect(panel).not.toHaveAttribute("inert");
+  await c.getByRole("button", { name: "in panel" }).focus();
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveAttribute("inert", "");
+  await expect(c.getByRole("button", { name: "in panel" })).not.toBeFocused();
+  expect(await exposed(page, "in panel")).toBe(false);
+  await expect(panel.locator("button")).toHaveCount(1);
 });

@@ -137,6 +137,50 @@ test("a resizable control defaults to a whole-unit height and snaps after a resi
   await expect.poll(async () => Math.round((await ta.boundingBox())?.height ?? 0)).toBe(4 * U);
 });
 
+test("a resizable control mounted hidden takes its whole-unit height when shown, and keeps it while hidden", async ({
+  mount,
+  page,
+}) => {
+  const frames = () =>
+    page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+  // Hidden, as in a tab panel: the control measures 0 and must not snap to it.
+  const host = await mount(
+    <div style={{ width: 480, display: "none" }}>
+      <FieldLayout>
+        <FieldLayout.Section>
+          <FieldLayout.Field label="Notes" kind="prose">
+            <TextEdit aria-label="Notes" rows={4} />
+          </FieldLayout.Field>
+        </FieldLayout.Section>
+      </FieldLayout>
+    </div>,
+  );
+  const display = (value: "none" | "") =>
+    host.evaluate((el, v) => {
+      (el as HTMLElement).style.display = v;
+    }, value);
+  const ta = host.getByRole("textbox", { name: "Notes" });
+  await frames();
+  await display("");
+  // rows=4 paints at 4.5u; shown, it snaps to a whole unit of at least 4u.
+  await expect
+    .poll(async () => Math.round((await ta.boundingBox())?.height ?? 0))
+    .toBeGreaterThanOrEqual(4 * U);
+  await expect.poll(async () => Math.round((await ta.boundingBox())?.height ?? 0) % U).toBe(0);
+  const height = Math.round((await ta.boundingBox())?.height ?? 0);
+
+  // Hidden again past the snap's settle time, then shown: the height holds.
+  await display("none");
+  await frames();
+  await page.waitForTimeout(250);
+  await display("");
+  await frames();
+  await page.waitForTimeout(250);
+  expect(Math.round((await ta.boundingBox())?.height ?? 0)).toBe(height);
+});
+
 test("a rigid control keeps its width when narrow; the hint wraps beneath (issue #33)", async ({
   mount,
 }) => {

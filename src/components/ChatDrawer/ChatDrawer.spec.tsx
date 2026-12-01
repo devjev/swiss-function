@@ -780,3 +780,61 @@ test("full screen fills the window in a narrow container, where the panel overla
   });
   expect(box).toEqual([0, 0, 390, 844]);
 });
+
+test("a closed drawer is inert: Tab passes its field, which keeps its draft", async ({
+  mount,
+  page,
+}) => {
+  const drawer = (open: boolean) => (
+    <div style={{ inlineSize: 800, blockSize: 400 }}>
+      <ChatDrawer open={open} messages={messages} onSubmit={() => {}}>
+        <button type="button">in app</button>
+      </ChatDrawer>
+      <button type="button">after</button>
+    </div>
+  );
+  const c = await mount(drawer(true));
+  const field = c.locator("textarea");
+  await field.fill("a draft");
+  await c.update(drawer(false));
+  await expect.poll(() => field.evaluate((el) => el.closest("[inert]") !== null)).toBe(true);
+  await c.getByRole("button", { name: "in app" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(c.getByRole("button", { name: "after" })).toBeFocused();
+  await c.update(drawer(true));
+  await expect(field).toHaveValue("a draft");
+  await field.focus();
+  await expect(field).toBeFocused();
+});
+
+test("Close in full screen leaves full screen, and a closed drawer never shows it", async ({
+  mount,
+  page,
+}) => {
+  const reports: boolean[] = [];
+  const c = await mount(
+    <div style={{ inlineSize: 800, blockSize: 400 }}>
+      <ChatDrawer
+        defaultOpen
+        title="Assistant"
+        messages={messages}
+        onSubmit={() => {}}
+        expanded
+        onExpandedChange={(next) => reports.push(next)}
+      >
+        <div>app content</div>
+      </ChatDrawer>
+    </div>,
+  );
+  await c.getByRole("button", { name: "Close", exact: true }).click();
+  // Reported for the owner, who keeps `expanded` on here: the closed panel
+  // collapses all the same instead of staying over the page, inert.
+  expect(reports).toEqual([false]);
+  await page.waitForTimeout(320);
+  const panel = await c.locator("textarea").evaluate((el) => {
+    const p = el.closest("[inert]") as HTMLElement | null;
+    return p && { position: getComputedStyle(p).position, width: p.getBoundingClientRect().width };
+  });
+  expect(panel?.position).not.toBe("fixed");
+  expect(panel?.width ?? 999).toBeLessThan(2);
+});
