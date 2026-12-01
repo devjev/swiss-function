@@ -6,6 +6,15 @@ project predates the changeset flow. From **v1.16.0** on, entries are generated
 from the changesets in [`.changes/`](.changes/README.md) by `just release`. The
 parenthesised tag on each heading is the semver bump.
 
+## v4.4.1 — 2026-12-01
+
+### Patch
+
+- Chat: in the log view (`variant="log"`) a reply that ends in a code block is one blank line above the next turn, as any other reply is. The code block's own blank line and the line above the turn added up to two.
+- ChatTable (the chat's `table` part): every row is one unit and what follows the table stays on the baseline grid. A cell was a line 1px short of a unit with a 1px collapsed border, so the table was a pixel taller than its rows and the text after it sat a pixel off the grid. The browser also rounds a border to whole device pixels: at a scale where a CSS pixel is not a whole number of them (105%, for one) the border was thinner than 1px, and at a 20px unit the rows were 19.955px apart. The rules across the table are now inset shadows, which take no height; the rules down it stay borders, and the table looks as before. An app that drew the rules as inset shadows itself can drop that override.
+- `useCollapse`, and the components built on it (Reflow, MenuBar, Prose, ContextEditor, ChatDrawer's margins), no longer decide from a measure taken while the element has no box. In a `display: none` subtree, such as a tab panel kept mounted, the element and the probe that resolves `collapseAt` both measure 0. The probe's 0 was cached, so an element measured first while hidden never collapsed once shown: a view in a hidden tab with `collapseAt: "900px"` stayed wide at 763px. Such a measure now leaves `collapsed` as it was and is not cached, and the element is measured again when it shows. SplitPane's `overlayAt` had the same flaw and has the same fix. Three other measures follow the same rule: a hidden WindowArray keeps its orientation (it turned vertical), a hidden resizable Grid keeps its gutters (they moved or went), and FieldLayout leaves a hidden resizable control alone (it snapped it to one unit) and gives one that mounts hidden its whole-unit height when it shows.
+- SplitPane: a closed panel is `inert`. It was 0px wide but stayed in the tab order and the accessibility tree, so the field of a closed ChatDrawer took the focus by Tab. Its content stays mounted and keeps its state. The panel turns inert as it starts to close and stops as it starts to open, so its content can take the focus while the panel grows; an overlaid panel (`overlayAt`) behaves the same. ChatDrawer: Close in full screen leaves full screen too (through `onExpandedChange`), and a closed drawer no longer shows full screen when `expanded` stays on. Before, the closed panel stayed over the page.
+
 ## v4.4.0 — 2026-11-30
 
 ### Minor
