@@ -953,9 +953,10 @@ disjoint glob: micro-benchmarks, run only by `npm run bench`.
   **Ladle must already be running on :61000** (`LADLE_URL` overrides). It
   fails when a count exceeds `perf/mobile-baseline.json`; `npm run
   mobile:update` rewrites the baseline. The counts depend on the stories, so
-  the baseline is committed. `--only <regex>` audits a few stories without
-  comparing. `VRT_PHONE=1 npm run vrt` adds the same viewport to the pixel
-  gate (two more projects, opt-in). Chromium's emulation has no on-screen
+  the baseline is committed. `--only chat,grid` audits the stories whose id
+  contains any of the comma-separated parts, without comparing.
+  `VRT_PHONE=1 npm run vrt` adds the same viewport to the pixel gate (two
+  more projects, opt-in). Chromium's emulation has no on-screen
   keyboard, no focus zoom and no safe areas: those need a real phone.
 
 **Visual regression gate (issue #47, also local-only):**

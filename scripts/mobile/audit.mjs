@@ -15,7 +15,7 @@
 //                cells, timeline markers)
 //   smallText    text fields under 16px (iOS zooms the page on focus)
 //
-// Usage: node scripts/mobile/audit.mjs [--update] [--only <regex>] [--json <file>]
+// Usage: node scripts/mobile/audit.mjs [--update] [--only <id part>[,<id part>…]] [--json <file>]
 //   Ladle must be running (`just dev`). LADLE_URL overrides http://localhost:61000.
 //   Run it under `env -u LD_LIBRARY_PATH` in the nix dev shell, like the other
 //   Playwright scripts.
@@ -37,13 +37,19 @@ const base = process.env.LADLE_URL ?? "http://localhost:61000";
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(name);
 const value = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
-const only = value("--only") ? new RegExp(value("--only")) : null;
+// `--only` takes plain text: one or more parts of a story id, separated by
+// commas (or `|`, as in a regex alternation). A story is audited when its id
+// contains any of them. No pattern is built from the argument.
+const only = (value("--only") ?? "")
+  .split(/[,|]/)
+  .map((s) => s.trim())
+  .filter(Boolean);
 
 // Stories that show the mouse metrics on purpose (beside the touch ones).
 const SKIP = new Set(["touch--hit-areas"]);
 
 const stories = JSON.parse(readFileSync(join(root, "vrt", "stories.json"), "utf8")).filter(
-  (id) => !SKIP.has(id) && (!only || only.test(id)),
+  (id) => !SKIP.has(id) && (only.length === 0 || only.some((part) => id.includes(part))),
 );
 
 const METRICS = ["overflow", "clipped", "collisions", "squeezed", "smallTargets", "smallText"];
@@ -332,7 +338,7 @@ for (const metric of METRICS) {
 }
 
 if (flag("--update")) {
-  if (only) {
+  if (only.length > 0) {
     console.error("\n--update needs the full story set; drop --only.");
     process.exit(1);
   }
@@ -343,7 +349,7 @@ if (flag("--update")) {
   console.log(`\nWrote ${baselinePath}`);
   process.exit(0);
 }
-if (only) process.exit(0);
+if (only.length > 0) process.exit(0);
 
 let baseline;
 try {
