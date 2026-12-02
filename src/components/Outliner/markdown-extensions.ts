@@ -30,10 +30,56 @@ const TAG_RE = /(?<![\p{L}\p{N}_&/#([\]\\])#([\p{L}\p{N}_/-]+)/gu;
 // an opening bracket) leaves it alone.
 const BRACKET_TAG_RE = /(?<![\p{L}\p{N}_&/#(\]\\])#\[([^\]\n]+)\]\(wiki:/gu;
 
-/** The ids a block's text refers to with `((id))`, an embed's among them, in
- *  the order they stand. */
+// `#[[Two Words]]` as it is written, before the wiki pass.
+const BRACKET_TAG_SOURCE_RE = /(?<![\p{L}\p{N}_&/#([\]\\])#\[\[([^\]\n]+)\]\]/gu;
+const EMBED_RE = /\{\{embed:?\s*\(\(([^)\s]+)\)\)\s*\}\}/g;
+const CODE_SPAN_RE = /`[^`\n]*`/g;
+
+/** What a reference in a block's text points at: a block (`((id))`), a block
+ *  shown in place (`{{embed ((id))}}`), a page (`[[Name]]`) or a tag (`#name`,
+ *  `#[[Two Words]]`). */
+export type LinkKind = "block" | "embed" | "page" | "tag";
+
+export interface FoundLink {
+  /** A block's id, or the name of a page or a tag (without its `#`). */
+  target: string;
+  kind: LinkKind;
+}
+
+/** The references a block's text holds, each once: embeds, tags in brackets,
+ *  pages, blocks, then plain tags, each kind in the order it stands. A fenced
+ *  code block and a code span hold none: what is written there is code. */
+export function scanLinks(content: string): FoundLink[] {
+  if (content.startsWith("```")) return [];
+  if (!/[[(#]/.test(content)) return [];
+  const found = new Map<string, FoundLink>();
+  // Each pass blanks what it took, so that the next one does not read it
+  // again: an embed is no plain reference, a tag in brackets no page.
+  let text = content.replace(CODE_SPAN_RE, (span) => " ".repeat(span.length));
+  const take = (pattern: RegExp, kind: LinkKind) => {
+    text = text.replace(pattern, (match: string, name: string) => {
+      const target = name.trim();
+      const key = `${kind}\n${target}`;
+      if (target && !found.has(key)) found.set(key, { target, kind });
+      return " ".repeat(match.length);
+    });
+  };
+  take(EMBED_RE, "embed");
+  take(BRACKET_TAG_SOURCE_RE, "tag");
+  take(WIKI_RE, "page");
+  take(BLOCK_RE, "block");
+  take(TAG_RE, "tag");
+  return [...found.values()];
+}
+
+/** The ids a block's text refers to with `((id))`, an embed's among them. */
 export function blockRefs(content: string): string[] {
-  return Array.from(content.matchAll(BLOCK_RE), (match) => (match[1] as string).trim());
+  if (!content.includes("((")) return [];
+  const ids = new Set<string>();
+  for (const link of scanLinks(content)) {
+    if (link.kind === "block" || link.kind === "embed") ids.add(link.target);
+  }
+  return [...ids];
 }
 
 /** A span inside a block's text that a registered type renders: `$x$`. */

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { markInline, preprocessOutlinerMarkdown as pre, readInline } from "./markdown-extensions";
+import {
+  blockRefs,
+  markInline,
+  preprocessOutlinerMarkdown as pre,
+  readInline,
+  scanLinks,
+} from "./markdown-extensions";
 
 describe("markInline", () => {
   const math = [{ open: "$" }];
@@ -87,5 +93,51 @@ describe("preprocessOutlinerMarkdown", () => {
       "[top](#top) and https://x.dev/#frag and a/#b",
     );
     expect(pre("escaped \\#tag")).toBe("escaped \\#tag");
+  });
+});
+
+describe("scanLinks", () => {
+  const links = (content: string) => scanLinks(content).map((l) => `${l.kind}:${l.target}`);
+
+  it("reads blocks, embeds, pages and tags", () => {
+    expect(links("see ((b1)) and [[Project Alpha]] #todo")).toEqual([
+      "page:Project Alpha",
+      "block:b1",
+      "tag:todo",
+    ]);
+    expect(links("{{embed ((b1))}}")).toEqual(["embed:b1"]);
+    expect(links("{{embed: ((b1)) }}")).toEqual(["embed:b1"]);
+  });
+
+  it("reads a tag in brackets as a tag, and no page beside it", () => {
+    expect(links("filed under #[[Key account]]")).toEqual(["tag:Key account"]);
+  });
+
+  it("lists a reference once, however often it stands", () => {
+    expect(links("[[Ada]] and [[Ada]] and ((x)) ((x)) #a #a")).toEqual([
+      "page:Ada",
+      "block:x",
+      "tag:a",
+    ]);
+  });
+
+  it("tells a page from a block and a tag of the same name", () => {
+    expect(links("[[x]] ((x)) #x")).toEqual(["page:x", "block:x", "tag:x"]);
+  });
+
+  it("reads none from an escaped reference, a heading mark or a hash inside a word", () => {
+    expect(links("\\[[no]] \\((no))")).toEqual([]);
+    expect(links("# Heading")).toEqual([]);
+    expect(links("C# and /#top and (#top)")).toEqual([]);
+  });
+
+  it("reads none from code: a fenced block or a code span", () => {
+    expect(links("```kb\nkey(X) :- p(X). % ((b1)) #tag [[Page]]\n```")).toEqual([]);
+    expect(links("write `((id))` or `#tag`, as in ((b1))")).toEqual(["block:b1"]);
+  });
+
+  it("gives blockRefs the ids of blocks and embeds", () => {
+    expect(blockRefs("((a)) {{embed ((b))}} [[c]] #d ((a))")).toEqual(["b", "a"]);
+    expect(blockRefs("no reference")).toEqual([]);
   });
 });

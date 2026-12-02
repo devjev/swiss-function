@@ -42,6 +42,7 @@ const componentNames = [
   "NonIdealState",
   "Outliner",
   "OutlinerBlocks",
+  "OutlinerSchema",
   "Pane",
   "PasswordInput",
   "PointCloud",

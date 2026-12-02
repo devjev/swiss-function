@@ -280,6 +280,10 @@
       "types": "./dist/components/OutlinerBlocks/index.d.ts",
       "import": "./dist/components/OutlinerBlocks/index.js"
     },
+    "./outliner-schema": {
+      "types": "./dist/components/OutlinerSchema/index.d.ts",
+      "import": "./dist/components/OutlinerSchema/index.js"
+    },
     "./pane": {
       "types": "./dist/components/Pane/index.d.ts",
       "import": "./dist/components/Pane/index.js"

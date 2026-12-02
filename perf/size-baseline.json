@@ -1,16 +1,16 @@
 {
   "meta": {
-    "date": "2026-12-02T20:30:55.249Z"
+    "date": "2026-12-02T20:48:47.927Z"
   },
-  "totalGzip": 2592637,
+  "totalGzip": 2604044,
   "entries": {
     ".": {
-      "files": 419,
-      "jsRaw": 1962740,
-      "jsGzip": 574431,
+      "files": 420,
+      "jsRaw": 1969114,
+      "jsGzip": 576660,
       "cssRaw": 0,
       "cssGzip": 0,
-      "gzip": 574431,
+      "gzip": 576660,
       "externals": [
         "@base-ui/react/accordion",
         "@base-ui/react/checkbox",
@@ -839,11 +839,11 @@
     },
     "./outliner": {
       "files": 52,
-      "jsRaw": 207194,
-      "jsGzip": 61800,
+      "jsRaw": 208421,
+      "jsGzip": 62179,
       "cssRaw": 0,
       "cssGzip": 0,
-      "gzip": 61800,
+      "gzip": 62179,
       "externals": [
         "@base-ui/react/checkbox",
         "@base-ui/react/popover",
@@ -858,11 +858,11 @@
     },
     "./outliner-blocks": {
       "files": 96,
-      "jsRaw": 354381,
-      "jsGzip": 104715,
+      "jsRaw": 355414,
+      "jsGzip": 105056,
       "cssRaw": 0,
       "cssGzip": 0,
-      "gzip": 104715,
+      "gzip": 105056,
       "externals": [
         "@base-ui/react/checkbox",
         "@base-ui/react/combobox",
@@ -882,6 +882,15 @@
         "react",
         "react/jsx-runtime"
       ]
+    },
+    "./outliner-schema": {
+      "files": 5,
+      "jsRaw": 23911,
+      "jsGzip": 8458,
+      "cssRaw": 0,
+      "cssGzip": 0,
+      "gzip": 8458,
+      "externals": []
     },
     "./pane": {
       "files": 4,

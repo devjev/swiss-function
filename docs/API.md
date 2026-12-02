@@ -3522,6 +3522,77 @@ indent step, `1` unit; the guide lines follow it), `--sf-outliner-row-pad`
 (a block's padding above and below, `1/8` unit) and `--sf-outliner-key-width`
 (the name column of a property block, `6` units).
 
+**The outline as rows.** An application that stores an outline in a database,
+indexes it or hands it to a query engine needs the same reading of a block every
+time. A separate entry of pure functions gives it,
+`import { readOutline, changedRows } from "@tarassov-ch/swiss-function/outliner-schema"`:
+no React, no database, no engine. The reading follows five conventions:
+
+| Construct | Means |
+| --- | --- |
+| `#tag` on a block | The block is a record of that tag. |
+| A `key:: value` child | A field of its parent. |
+| `[[page]]`, `((block))` or `#tag` as a whole value | A reference to a record. |
+| Nesting | Structure alone. |
+| A fenced block | Formal text in a language of the application's; nothing in it is a reference. |
+
+`readOutline(tree)` gives seven tables of plain rows, in document order:
+
+| Table | Columns | Holds | Key |
+| --- | --- | --- | --- |
+| `blocks` | `id`, `text`, `kind` | Every block: its markdown as written, and its kind as the outline reads it (`text`, `heading`, `quote`, `callout`, `divider`, `code`, `property`, `image`, `table`, `kanban`, `embed`). | `id` |
+| `roots` | `block`, `place` | A block at the top level and its place there, from 1. | `block` |
+| `children` | `parent`, `child`, `place` | A block under another and its place among the siblings, from 1. | `child` |
+| `properties` | `id`, `block`, `key`, `value`, `number`, `day`, `target`, `targetKind` | A `key:: value` block: `block` is the parent it describes, `id` the property block itself. | `id` |
+| `links` | `block`, `target`, `kind` | A reference in a block's text, once per block: `kind` is `block` (`((id))`), `embed` (`{{embed ((id))}}`), `page` (`[[Name]]`) or `tag` (`#name`, `#[[Two Words]]`); `target` is the id or the name. | all three |
+| `tasks` | `block`, `state` | A task: `todo`, `doing`, `done` or `cancelled`. | `block` |
+| `dates` | `block`, `day` | A `@2026-11-25` in a block's text, once per block, ISO 8601; only a day of the calendar. | both |
+
+No column is ever null, except the typed columns of a property. What a block may
+lack has a table of its own: a root block has no row in `children`, and a block
+that is no task none in `tasks`. A database that drops a row with a null in a
+column it reads (a Datalog engine over SQL does) then loses no block.
+
+A property's value is read once into the type it fits, and the other typed
+columns stay null, so a consumer that wants the numbers takes the rows whose
+`number` is set. `readValue(value)` is that reading on its own:
+
+| Column | Reads | Examples |
+| --- | --- | --- |
+| `number` | Digits with a period for the decimals, grouped by apostrophes or not: what `formatNumber` writes. A comma is no separator. | `12`, `-3.5`, `1'200'000` |
+| `day` | A day of the calendar, with or without the `@`. | `@2019-03-01`, `2024-02-29` |
+| `target`, `targetKind` | One reference as the whole value: a block's id, or the name of a page or a tag. | `((b4))`, `[[Switzerland]]`, `#customer` |
+
+The whole value must be of the type: `12 kg` is no number, and two references
+are no target (they are in `links`, under the property block's `id`). A property
+at the top level has no parent and gives no row.
+
+`changedRows(before, after)` gives `{ deleted, inserted, empty }`: the rows to
+delete and to insert to get from the reading of one tree to the reading of the
+next. A row that changed is in both, its old form in `deleted`. A consumer
+deletes first, each row by the key columns of its table (`OUTLINE_KEYS`), then
+inserts, in one transaction. Only the blocks whose text, parent or place changed
+are read again: on 10 000 blocks a keystroke costs under a millisecond, where
+`readOutline` takes about nine. The rows of one block depend on its id, its
+text, its parent and its place, and on nothing else.
+
+```ts
+import { changedRows, OUTLINE_KEYS, readOutline } from "@tarassov-ch/swiss-function/outliner-schema";
+
+let stored = tree;
+writeAll(readOutline(tree)); // once
+
+function onChange(next: OutlinerValue) {
+  const changes = changedRows(stored, next);
+  if (!changes.empty) writeChanges(changes, OUTLINE_KEYS); // deletes, then inserts
+  stored = next;
+}
+```
+
+A reference inside a code span or a fenced block is code and is no link, here
+and in the block menu's "Referenced by". The outline knows no pages: a page's
+row holds its name, and the application resolves it, as with `onWikiLinkClick`.
+
 ## Pane
 
 `import { Pane } from "@tarassov-ch/swiss-function/pane"`
