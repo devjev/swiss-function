@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { turnInto, turnKind } from "./blocks";
 import {
   defaultMenuItems,
   deleteLabel,
@@ -69,6 +70,7 @@ function run(): MenuRun {
     copy: vi.fn(),
     edit: vi.fn(),
     duplicate: vi.fn(),
+    turn: vi.fn(),
     remove: vi.fn(),
     move: vi.fn(),
     zoom: vi.fn(),
@@ -126,6 +128,7 @@ describe("defaultMenuItems", () => {
       "copy-markdown",
       "edit",
       "duplicate",
+      "turn-into",
       "move-up",
       "move-down",
       "indent",
@@ -152,14 +155,14 @@ describe("defaultMenuItems", () => {
     const link = defaultMenuItems(facts({ links: ["https://x.test/b"] }), actions).find(
       (item) => item.id === "copy-link",
     );
-    link?.onSelect();
+    link?.onSelect?.();
     expect(actions.copy).toHaveBeenCalledWith("https://x.test/b");
   });
 
   it("copies the reference, the id, the embed and the markdown", () => {
     const actions = run();
     const items = defaultMenuItems(facts(), actions);
-    const choose = (id: string) => items.find((item) => item.id === id)?.onSelect();
+    const choose = (id: string) => items.find((item) => item.id === id)?.onSelect?.();
     choose("copy-reference");
     expect(actions.copy).toHaveBeenLastCalledWith("((b))");
     choose("copy-id");
@@ -177,7 +180,7 @@ describe("defaultMenuItems", () => {
     expect(items.map((item) => item.id)).not.toContain("edit");
     expect(items.map((item) => item.id)).not.toContain("zoom");
     expect(items[0]?.label).toBe("Copy block references");
-    items[0]?.onSelect();
+    items[0]?.onSelect?.();
     expect(actions.copy).toHaveBeenCalledWith("((a))\n((b))");
   });
 
@@ -199,6 +202,7 @@ describe("defaultMenuItems", () => {
       "copy-embed",
       "copy-markdown",
       "edit",
+      "turn-into",
     ]);
   });
 
@@ -228,7 +232,7 @@ describe("defaultMenuItems", () => {
     expect(first?.separatorBefore).toBe(true);
     expect(first?.label).toBe("see b and c");
     expect(items.find((item) => item.id === "reference:a2")?.group).toBeUndefined();
-    first?.onSelect();
+    first?.onSelect?.();
     expect(actions.jump).toHaveBeenCalledWith("a1");
   });
 
@@ -310,5 +314,72 @@ describe("marks", () => {
       "schema: The value is no number",
     );
     expect(markText({ label: "Saved" })).toBe("Saved");
+  });
+});
+
+describe("turn into", () => {
+  it("reads which kind a block is", () => {
+    expect(turnKind("plain")).toBe("text");
+    expect(turnKind("## Title")).toBe("heading2");
+    expect(turnKind("[x] done")).toBe("task");
+    expect(turnKind("3. third")).toBe("numbered");
+    expect(turnKind("> said")).toBe("quote");
+    expect(turnKind("revenue:: 12")).toBeNull();
+    expect(turnKind("```js\ncode\n```")).toBeNull();
+    expect(turnKind("{{table}}")).toBeNull();
+  });
+
+  it("takes the old kind's marks off and puts the new kind's on", () => {
+    expect(turnInto("plain", "heading2")).toBe("## plain");
+    expect(turnInto("## Title", "heading1")).toBe("# Title");
+    expect(turnInto("## Title", "text")).toBe("Title");
+    expect(turnInto("[x] done", "text")).toBe("done");
+    expect(turnInto("[ ] todo", "numbered")).toBe("1. todo");
+    expect(turnInto("3. third", "task")).toBe("[ ] third");
+    expect(turnInto("plain", "task")).toBe("[ ] plain");
+  });
+
+  it("quotes every line, and takes the quote off every line", () => {
+    expect(turnInto("one\ntwo", "quote")).toBe("> one\n> two");
+    expect(turnInto("> one\n> two", "text")).toBe("one\ntwo");
+    expect(turnInto("> one\n> two", "heading3")).toBe("### one\ntwo");
+  });
+
+  it("leaves a block alone that is of no kind it turns", () => {
+    expect(turnInto("revenue:: 12", "heading1")).toBe("revenue:: 12");
+  });
+
+  it("is a submenu whose choices turn the blocks; the kind they all are is no choice", () => {
+    const actions = run();
+    const item = defaultMenuItems(
+      facts({ blocks: [{ id: "h", content: "## Title" }] }),
+      actions,
+    ).find((entry) => entry.id === "turn-into");
+    expect(item?.onSelect).toBeUndefined();
+    expect(item?.items?.map((entry) => entry.label)).toEqual([
+      "Text",
+      "Heading 1",
+      "Heading 2",
+      "Heading 3",
+      "Task",
+      "Numbered item",
+      "Quote",
+    ]);
+    expect(item?.items?.filter((entry) => entry.disabled).map((entry) => entry.id)).toEqual([
+      "turn-into:heading2",
+    ]);
+    item?.items?.find((entry) => entry.id === "turn-into:task")?.onSelect?.();
+    expect(actions.turn).toHaveBeenCalledWith("task");
+  });
+
+  it("is absent when one of the blocks is of no kind it turns, and in read-only mode", () => {
+    const mixed = facts({
+      blocks: [
+        { id: "a", content: "plain" },
+        { id: "p", content: "revenue:: 12" },
+      ],
+    });
+    expect(ids(mixed)).not.toContain("turn-into");
+    expect(ids(facts({ readOnly: true }))).not.toContain("turn-into");
   });
 });

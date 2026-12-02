@@ -18,4 +18,6 @@ export const ContextMenu = {
   Separator: Menu.Separator,
   Group: Menu.Group,
   GroupLabel: Menu.GroupLabel,
+  SubmenuRoot: Menu.SubmenuRoot,
+  SubmenuTrigger: Menu.SubmenuTrigger,
 };

@@ -251,6 +251,65 @@ export function setHeading(content: string, level: 0 | 1 | 2 | 3): { text: strin
   return { text: next, shift: next.length - content.length };
 }
 
+/** What the block menu's "Turn into" makes of a block. */
+export type TurnKind =
+  | "text"
+  | "heading1"
+  | "heading2"
+  | "heading3"
+  | "task"
+  | "quote"
+  | "numbered";
+
+/** Which of those a block is now; null for a block that "Turn into" leaves
+ *  alone (a property, a code block, a callout, a table, an embed, ...). */
+export function turnKind(content: string): TurnKind | null {
+  const info = parseBlock(content);
+  if (info.task) return "task";
+  if (info.ordered) return "numbered";
+  if (info.kind === "text") return "text";
+  if (info.kind === "heading") return `heading${info.level ?? 1}`;
+  if (info.kind === "quote") return "quote";
+  return null;
+}
+
+/** The block's text as another kind: its list number, task marker, heading
+ *  marks or quote marks come off, and the new kind's go on. A block that
+ *  `turnKind` reads as null is returned as it is. */
+export function turnInto(content: string, kind: TurnKind): string {
+  const now = turnKind(content);
+  if (now === null) return content;
+  const info = parseBlock(content);
+  const plain =
+    now === "quote"
+      ? content
+          .split("\n")
+          .map((line) => line.replace(/^> ?/, ""))
+          .join("\n")
+      : now === "text"
+        ? content
+        : info.body;
+  switch (kind) {
+    case "text":
+      return plain;
+    case "heading1":
+      return `# ${plain}`;
+    case "heading2":
+      return `## ${plain}`;
+    case "heading3":
+      return `### ${plain}`;
+    case "task":
+      return `[ ] ${plain}`;
+    case "numbered":
+      return `1. ${plain}`;
+    case "quote":
+      return plain
+        .split("\n")
+        .map((line) => `> ${line}`)
+        .join("\n");
+  }
+}
+
 /** Put `> ` before every line, or take it off when every line has it. */
 export function toggleQuote(content: string): { text: string; shift: number } {
   const lines = content.split("\n");

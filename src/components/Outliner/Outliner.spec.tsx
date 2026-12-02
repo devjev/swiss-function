@@ -1784,6 +1784,49 @@ test.describe("the block menu", () => {
     );
   });
 
+  test("Turn into opens a submenu, and a choice changes the block's kind", async ({
+    mount,
+    page,
+  }) => {
+    const component = await mount(<OutlinerHarness initial={TREE} />);
+    await row(component, "b").click({ button: "right" });
+    await item(page, "Turn into").click();
+    await expect(item(page, "Text")).toHaveAttribute("aria-disabled", "true");
+    await item(page, "Heading 2").click();
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(tree(component)).toContainText("0 b:## Bravo");
+    // With the keys: the arrow opens the submenu.
+    await row(component, "b").click({ button: "right" });
+    await item(page, "Turn into").focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(item(page, "Heading 2")).toHaveAttribute("aria-disabled", "true");
+    await item(page, "Task").click();
+    await expect(tree(component)).toContainText("0 b:[ ] Bravo");
+    // One undo step each.
+    await component.getByTestId("api-undo").click();
+    await expect(tree(component)).toContainText("0 b:## Bravo");
+  });
+
+  test("the submenu stays inside the viewport beside the menu", async ({ mount, page }) => {
+    const component = await mount(<OutlinerHarness initial={TREE} />);
+    await row(component, "b").click({ button: "right" });
+    await item(page, "Turn into").click();
+    await expect(item(page, "Quote")).toBeVisible();
+    const menus = page.getByRole("menu");
+    await expect(menus).toHaveCount(2);
+    const view = page.viewportSize();
+    const outer = await menus.nth(0).boundingBox();
+    const inner = await menus.nth(1).boundingBox();
+    if (!view || !outer || !inner) throw new Error("the menus are not laid out");
+    expect(inner.x).toBeGreaterThanOrEqual(0);
+    expect(inner.x + inner.width).toBeLessThanOrEqual(view.width);
+    expect(inner.y + inner.height).toBeLessThanOrEqual(view.height);
+    // Beside the menu: the two do not lie over each other by more than a rule.
+    const overlap =
+      Math.min(outer.x + outer.width, inner.x + inner.width) - Math.max(outer.x, inner.x);
+    expect(overlap).toBeLessThanOrEqual(4);
+  });
+
   test("a move that would change nothing is disabled; the others move the block", async ({
     mount,
     page,

@@ -41,6 +41,21 @@
   background-color: var(--sf-color-bg-subtle);
 }
 
+/* The item that opens a submenu: its chevron at the end, and the look of a
+   highlighted item while its submenu is open. */
+.submenuTrigger {
+  justify-content: space-between;
+  gap: var(--sf-space-3);
+}
+.submenuTrigger::after {
+  content: "▸";
+  color: var(--sf-color-fg-subtle);
+  font-size: var(--sf-font-size-sm);
+}
+.submenuTrigger[data-popup-open] {
+  background-color: var(--sf-color-bg-subtle);
+}
+
 .item[data-disabled] {
   opacity: 0.5;
   pointer-events: none;

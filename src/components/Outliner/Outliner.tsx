@@ -59,6 +59,7 @@ import {
   setHeading,
   setTaskDone,
   toggleQuote,
+  turnInto,
 } from "./blocks";
 import { caretLine, caretRect, offsetAtX } from "./caret";
 import { isOutlineText, parseOutline, toMarkdownList, withIds } from "./clipboard";
@@ -1938,6 +1939,14 @@ export const Outliner = forwardRef<HTMLDivElement, OutlinerProps>(
           if (change(next) && !latest.current.editingId) {
             select(copies[copies.length - 1] ?? null, copies[0] ?? null);
           }
+        },
+        turn: (kind) => {
+          change(
+            roots.reduce((tree, root) => {
+              const text = findBullet(tree, root)?.bullet.content;
+              return text === undefined ? tree : updateContent(tree, root, turnInto(text, kind));
+            }, latest.current.value),
+          );
         },
         remove: () => {
           const editing = latest.current.editingId;

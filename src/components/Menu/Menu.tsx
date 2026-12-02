@@ -97,6 +97,27 @@ const GroupLabel = forwardRef<HTMLDivElement, ComponentPropsWithoutRef<typeof Ba
   },
 );
 
+// A submenu: `Menu.SubmenuRoot` holds a `Menu.SubmenuTrigger` (an item that
+// opens it, with a mark at its end) and the same Portal / Positioner / Popup
+// tree as the menu itself. The mark is the style sheet's, as in MenuBar, so
+// that a menu brings no icons with it.
+const SubmenuRoot = BaseMenu.SubmenuRoot;
+
+const SubmenuTrigger = forwardRef<
+  HTMLDivElement,
+  ComponentPropsWithoutRef<typeof BaseMenu.SubmenuTrigger>
+>(function MenuSubmenuTrigger({ className, children, ...rest }, ref) {
+  return (
+    <BaseMenu.SubmenuTrigger
+      {...rest}
+      ref={ref}
+      className={mergeClassName(`${styles.item} ${styles.submenuTrigger}`, className)}
+    >
+      <span>{children}</span>
+    </BaseMenu.SubmenuTrigger>
+  );
+});
+
 export const Menu = {
   Root,
   Trigger,
@@ -107,4 +128,6 @@ export const Menu = {
   Separator,
   Group,
   GroupLabel,
+  SubmenuRoot,
+  SubmenuTrigger,
 };

@@ -65,20 +65,36 @@ export default function OutlinerMenu({
   const anchor = {
     getBoundingClientRect: () => DOMRect.fromRect({ x: at.x, y: at.y, width: 0, height: 0 }),
   };
-  const entry = (item: OutlinerMenuItem): ReactNode => (
-    <Menu.Item
-      key={item.id}
-      className={styles.menuItem}
-      disabled={item.disabled}
-      data-tone={item.tone}
-      data-menu-item={item.id}
-      aria-keyshortcuts={item.shortcut}
-      onClick={item.onSelect}
-    >
-      <span>{item.label}</span>
-      {item.shortcut && <span className={styles.menuShortcut}>{item.shortcut}</span>}
-    </Menu.Item>
-  );
+  const entry = (item: OutlinerMenuItem): ReactNode =>
+    item.items ? (
+      <Menu.SubmenuRoot key={item.id}>
+        <Menu.SubmenuTrigger
+          className={styles.menuItem}
+          disabled={item.disabled}
+          data-menu-item={item.id}
+        >
+          {item.label}
+        </Menu.SubmenuTrigger>
+        <Menu.Portal>
+          <Menu.Positioner sideOffset={2}>
+            <Menu.Popup className={styles.menuPopup}>{item.items.map(entry)}</Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.SubmenuRoot>
+    ) : (
+      <Menu.Item
+        key={item.id}
+        className={styles.menuItem}
+        disabled={item.disabled}
+        data-tone={item.tone}
+        data-menu-item={item.id}
+        aria-keyshortcuts={item.shortcut}
+        onClick={item.onSelect}
+      >
+        <span>{item.label}</span>
+        {item.shortcut && <span className={styles.menuShortcut}>{item.shortcut}</span>}
+      </Menu.Item>
+    );
   return (
     <Menu.Root open={open} onOpenChange={(next, details) => !next && onClose(details.reason)}>
       {/* The menu has no button of its own: it opens from a row's key, a right

@@ -5,6 +5,7 @@
  * the actions.
  */
 
+import { type TurnKind, turnKind } from "./blocks";
 import { toMarkdownList } from "./clipboard";
 import { blockRefs } from "./markdown-extensions";
 import type { StructureMoves } from "./toolbar";
@@ -91,6 +92,8 @@ export interface MenuRun {
   copy: (text: string) => void;
   edit: () => void;
   duplicate: () => void;
+  /** Make every block another kind. */
+  turn: (kind: TurnKind) => void;
   remove: () => void;
   move: (command: keyof StructureMoves) => void;
   zoom: () => void;
@@ -98,6 +101,16 @@ export interface MenuRun {
   /** Go to a block that refers to this one. */
   jump: (id: BulletId) => void;
 }
+
+const TURNS: readonly (readonly [TurnKind, string])[] = [
+  ["text", "Text"],
+  ["heading1", "Heading 1"],
+  ["heading2", "Heading 2"],
+  ["heading3", "Heading 3"],
+  ["task", "Task"],
+  ["numbered", "Numbered item"],
+  ["quote", "Quote"],
+];
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -171,6 +184,22 @@ export function defaultMenuItems(facts: MenuFacts, run: MenuRun): OutlinerMenuIt
     rule();
     if (one) add({ id: "edit", label: "Edit", shortcut: "F2", onSelect: run.edit });
     if (!holdsRoot) add({ id: "duplicate", label: "Duplicate", onSelect: run.duplicate });
+    // Every block must be of a kind that can turn; the kind that all of them
+    // already are is no choice.
+    const kinds = blocks.map((block) => turnKind(block.content));
+    if (kinds.length > 0 && kinds.every((kind) => kind !== null)) {
+      const all = kinds.every((kind) => kind === kinds[0]) ? kinds[0] : null;
+      add({
+        id: "turn-into",
+        label: "Turn into",
+        items: TURNS.map(([kind, label]) => ({
+          id: `turn-into:${kind}`,
+          label,
+          disabled: kind === all,
+          onSelect: () => run.turn(kind),
+        })),
+      });
+    }
 
     // --- Move ---
     if (!holdsRoot) {

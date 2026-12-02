@@ -126,7 +126,10 @@ export interface OutlinerMenuItem {
    *  item (`"copy-reference"`, `"delete"`, ...). */
   id: string;
   label: string;
-  onSelect: () => void;
+  /** What a choice of the item does. Left out on an item with `items`. */
+  onSelect?: () => void;
+  /** A submenu: the item opens it and is not chosen itself. One level. */
+  items?: OutlinerMenuItem[];
   /** Greys the item out and ignores a choice. */
   disabled?: boolean;
   /** A rule above the item, to set a group apart. */

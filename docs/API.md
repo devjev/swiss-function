@@ -2736,7 +2736,27 @@ link stays in the ink, its rule too, whatever the tokens say: the accent reads
 Dropdown menu wrapping Base UI's Menu. Parts forward all Base UI props.
 
 **Elements / Parts:** `Root`, `Trigger`, `Portal`, `Positioner`, `Popup`, `Item`,
-`Separator`, `Group`, `GroupLabel`.
+`Separator`, `Group`, `GroupLabel`, `SubmenuRoot`, `SubmenuTrigger`.
+
+A submenu is a `SubmenuRoot` in a popup, holding a `SubmenuTrigger` (an item
+with a mark at its end, which opens the submenu on hover, a press or →) and
+the same `Portal` / `Positioner` / `Popup` tree as the menu:
+
+```tsx
+<Menu.Popup>
+  <Menu.Item>Edit</Menu.Item>
+  <Menu.SubmenuRoot>
+    <Menu.SubmenuTrigger>Turn into</Menu.SubmenuTrigger>
+    <Menu.Portal>
+      <Menu.Positioner>
+        <Menu.Popup>
+          <Menu.Item>Heading 1</Menu.Item>
+        </Menu.Popup>
+      </Menu.Positioner>
+    </Menu.Portal>
+  </Menu.SubmenuRoot>
+</Menu.Popup>
+```
 
 `Popup` adds `returnFocus` (`boolean`, default `true`): whether to move focus back
 to the trigger when the menu closes. Set `false` to leave focus where it is, so a
@@ -2753,7 +2773,7 @@ renders the region that opens the menu on right-click (rather than a button that
 opens it on click). Parts forward all Base UI props.
 
 **Elements / Parts:** `Root`, `Trigger`, `Portal`, `Positioner`, `Popup`, `Item`,
-`Separator`, `Group`, `GroupLabel`.
+`Separator`, `Group`, `GroupLabel`, `SubmenuRoot`, `SubmenuTrigger`.
 
 ## MenuBar
 
@@ -3242,6 +3262,7 @@ its own outline. The row whose menu is open carries `data-menu`.
 | Copy as Markdown (`copy-markdown`) | The blocks with their children as a markdown list, as the clipboard writes them. |
 | Edit (`edit`) | The caret at the end of the block. One block only. |
 | Duplicate (`duplicate`) | A copy with its children after the block, every block of it under a new id. One undo step. |
+| Turn into (`turn-into`) | A submenu: Text, Heading 1 to 3, Task, Numbered item, Quote (`turn-into:text`, `turn-into:heading1`, ...). The old kind's marks come off and the new kind's go on. The kind that every block already is cannot be chosen, and the item is absent when a block is of no kind it turns (a property, a code block, a callout, a table, an embed). |
 | Move up, Move down, Indent, Outdent (`move-up`, `move-down`, `indent`, `outdent`) | As the keys do. An item that would change nothing is disabled. |
 | Zoom in (`zoom`) | One block, where `zoomable`. |
 | Fold, Unfold (`fold`, `unfold`) | A block with children. |
@@ -3250,11 +3271,13 @@ its own outline. The row whose menu is open carries `data-menu`.
 
 Read-only mode keeps the copies, the view items and the references. The view's
 root (the zoomed block, or the block an embedded outline shows) has no
-Duplicate, no move, no Zoom, no fold and no Delete. An item shows the chord that
+Duplicate, no move, no Zoom, no fold and no Delete; it keeps Edit and Turn into. An item shows the chord that
 does the same on a selected block.
 
-An `OutlinerMenuItem` is `{ id, label, onSelect, disabled?, separatorBefore?,
-group?, tone?, shortcut? }`: `separatorBefore` draws a rule above the item,
+An `OutlinerMenuItem` is `{ id, label, onSelect?, items?, disabled?,
+separatorBefore?, group?, tone?, shortcut? }`: `items` makes the item a submenu
+of one level (it then needs no `onSelect`), `separatorBefore` draws a rule above
+the item,
 `group` a heading under that rule (the items up to the next rule are its group),
 `tone: "danger"` sets an item that destroys something in the danger colour, and
 `shortcut` is the chord shown at its end. `blockMenuItems` receives the defaults
