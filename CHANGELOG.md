@@ -6,6 +6,16 @@ project predates the changeset flow. From **v1.16.0** on, entries are generated
 from the changesets in [`.changes/`](.changes/README.md) by `just release`. The
 parenthesised tag on each heading is the semver bump.
 
+## v4.5.0 — 2026-12-02
+
+### Minor
+
+- Outliner: a block menu in place of the id key. It opens from a key at the end of a row, a right click on a block at rest, a long press, and Shift+F10 or the Menu key, and it copies the block's reference, id, link, embed or markdown, edits, duplicates, moves, folds, zooms, lists the blocks that refer to it, and deletes. blockMenuItems lets an application add, reorder or drop items; blockHref gives the address that Copy link copies; blockMenu={false} takes the menu away; apiRef.openMenu(id) opens it. Copying a block's reference now takes the key and Enter, where the id key took one click.
+- Outliner: a schema for the records of an outline, and its checks, in outliner-schema. OutlineSchema says which fields the records of a tag have (text, number, date, boolean, choice, reference; required; many); readSchema reads one written in the outline, under blocks tagged #schema; checkOutline gives the marks for a missing required field, a value of the wrong type, a reference to a block of another tag and a reference to a block that is gone; keepMarks keeps the marks of unchanged blocks stable. The properties table gains a flag column, a truth value read from yes, no, true and false.
+- Outliner: marks on blocks from outside. marks (by block id, each { label, tone, source }) puts a sign at the end of a row in the colour of the block's strongest mark, always shown, with every mark as its name; the block menu reads the marks at its head, and blockMenuItems receives them as target.marks. The row carries data-mark for the application's styles and for a Minimap. The outline makes no marks of its own: they are the findings of the application's check, search or engine.
+- Outliner: the outline as rows. A new entry, outliner-schema, of pure functions: readOutline(tree) gives the tables blocks, roots, children, properties, links, tasks and dates for an application's own database, index or query engine, with each property value read into a number, a day or a reference; changedRows(before, after) gives the rows to delete and to insert between two trees, and reads only the blocks that changed; readValue reads one value. A reference inside a code span or a fenced block no longer counts as a reference in the block menu.
+- Outliner: Turn into, in the block menu. A submenu makes a block text, a heading of level 1 to 3, a task, a numbered item or a quote; an OutlinerMenuItem with items is a submenu, so an application's items can have one too. Menu and ContextMenu gain the parts SubmenuRoot and SubmenuTrigger.
+
 ## v4.4.1 — 2026-12-01
 
 ### Patch
