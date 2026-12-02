@@ -7,13 +7,13 @@ import type {
   PointerEvent,
   ReactNode,
 } from "react";
-import { lazy, memo, Suspense, useMemo, useRef, useState } from "react";
+import { lazy, memo, Suspense, useMemo, useRef } from "react";
 import type ReactMarkdown from "react-markdown";
 import { hitArea } from "../../lib/hitArea";
 import { Glyph } from "../../lib/icons";
 import { TreeChevron } from "../../lib/TreeChevron";
 import { Checkbox } from "../Checkbox";
-import { Check, X } from "../Icon";
+import { MoreHorizontal, X } from "../Icon";
 import { BulletContent } from "./BulletContent";
 import { CALLOUT_LABEL, matchBlockType, parseBlock, taskProgress } from "./blocks";
 import { RowContext } from "./context";
@@ -89,11 +89,16 @@ export interface OutlinerBulletProps {
    *  With neither, the bullet is a plain mark. */
   onBulletClick?: (id: BulletId) => void;
   onBulletPointerDown?: (id: BulletId, event: PointerEvent<HTMLElement>) => void;
+  /** A press on the menu key at the end of the row. Without it the row has no
+   *  key. */
+  onMenu?: (id: BulletId, key: HTMLElement) => void;
+  /** The block menu is open for this row. */
+  menuOpen?: boolean;
   registerRow: (id: BulletId, element: HTMLDivElement | null) => void;
   registerEditor: (id: BulletId, element: HTMLTextAreaElement | null) => void;
 }
 
-/** Keeps the focus where it is: a press on the fold arrow or the id button
+/** Keeps the focus where it is: a press on the fold arrow or the menu key
  *  must not take the caret out of the block being edited. */
 const keepFocus = (e: MouseEvent) => e.preventDefault();
 
@@ -135,11 +140,12 @@ export const OutlinerBullet = memo(function OutlinerBullet(props: OutlinerBullet
     onEditorSelect,
     onBulletClick,
     onBulletPointerDown,
+    onMenu,
+    menuOpen,
     registerRow,
     registerEditor,
   } = props;
 
-  const [copied, setCopied] = useState(false);
   const textRef = useRef<HTMLDivElement>(null);
 
   // What the block is, read from its text: a list number and a task marker
@@ -152,16 +158,6 @@ export const OutlinerBullet = memo(function OutlinerBullet(props: OutlinerBullet
     () => (blockTypes?.length ? matchBlockType(blockTypes, bullet.content) : null),
     [blockTypes, bullet.content],
   );
-
-  const copyRef = async () => {
-    try {
-      await navigator.clipboard.writeText(`((${bullet.id}))`);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1200);
-    } catch {
-      // clipboard permission denied or unsupported: nothing to report
-    }
-  };
 
   const handleClick = (e: MouseEvent<HTMLDivElement>) => {
     if (isEditing || e.defaultPrevented) return;
@@ -274,6 +270,7 @@ export const OutlinerBullet = memo(function OutlinerBullet(props: OutlinerBullet
       data-editing={isEditing || undefined}
       data-title={isTitle || undefined}
       data-dragging={isDragging || undefined}
+      data-menu={menuOpen || undefined}
       data-virtual={top !== undefined || undefined}
       data-index={virtualIndex}
       data-bullet-id={bullet.id}
@@ -398,22 +395,26 @@ export const OutlinerBullet = memo(function OutlinerBullet(props: OutlinerBullet
           </>
         )}
       </div>
-      <button
-        type="button"
-        className={styles.copyRefButton}
-        // A pointer affordance: the outline is one tab stop.
-        tabIndex={-1}
-        onClick={(e) => {
-          e.stopPropagation();
-          void copyRef();
-        }}
-        onMouseDown={keepFocus}
-        aria-label={`Copy block reference: ((${bullet.id}))`}
-        title={copied ? "Copied" : `Copy ((${bullet.id}))`}
-        data-copied={copied || undefined}
-      >
-        {copied ? <Glyph slot="check" fallback={Check} size="0.85em" /> : "id"}
-      </button>
+      {onMenu && (
+        <button
+          type="button"
+          className={`${styles.menuKey} ${hitArea.tight}`}
+          data-menu-key=""
+          // A pointer affordance: the outline is one tab stop, and the menu
+          // opens from the row with Shift+F10 or the Menu key.
+          tabIndex={-1}
+          aria-label="Block menu"
+          aria-haspopup="menu"
+          aria-expanded={menuOpen || undefined}
+          onClick={(e) => {
+            e.stopPropagation();
+            onMenu(bullet.id, e.currentTarget);
+          }}
+          onMouseDown={keepFocus}
+        >
+          <Glyph slot="moreHorizontal" fallback={MoreHorizontal} size="0.85em" />
+        </button>
+      )}
     </div>
   );
 });

@@ -31,6 +31,7 @@ import { cx } from "../../lib/cx";
 import { Glyph } from "../../lib/icons";
 import { mergeRefs } from "../../lib/mergeRefs";
 import { DEFAULT_TABLE_ROW_PX, useCssPx, useRemeasureOnSizeChange } from "../../lib/useCssPx";
+import { useLongPress } from "../../lib/useLongPress";
 import { useCoarsePointer } from "../../lib/useMediaQuery";
 import { ChevronRight } from "../Icon";
 import { Markdown } from "../Markdown";
@@ -80,6 +81,7 @@ import {
   preprocessOutlinerMarkdown,
   readInline,
 } from "./markdown-extensions";
+import { defaultMenuItems, findReferences, type MenuFacts, type MenuRun, subtreeIds } from "./menu";
 import styles from "./Outliner.module.css";
 import { OutlinerBullet } from "./OutlinerBullet";
 import type { BulletPointerDown } from "./OutlinerDrag";
@@ -90,6 +92,7 @@ import { type OutlinerCommand, structureMoves } from "./toolbar";
 import {
   deleteBullet,
   deleteSubtree,
+  duplicateSubtree,
   expandAncestors,
   fillBullet,
   findBullet,
@@ -118,6 +121,7 @@ import type {
   OutlinerBlockType,
   OutlinerCompletion,
   OutlinerHandle,
+  OutlinerMenuItem,
   OutlinerProps,
   OutlinerValue,
 } from "./types";
@@ -125,6 +129,8 @@ import { zoomBack, zoomRoot, zoomView } from "./zoom";
 
 // dnd-kit arrives with the first outline that can be reordered.
 const OutlinerDrag = lazy(() => import("./OutlinerDrag"));
+// The block menu arrives with its first opening.
+const OutlinerMenu = lazy(() => import("./OutlinerMenu"));
 
 type Components = ComponentProps<typeof ReactMarkdown>["components"];
 
@@ -209,6 +215,9 @@ const SENSOR_TAIL_MS = 100;
 
 /** Rows rendered beyond the visible ones, each way, when virtualized. */
 const OVERSCAN = 12;
+/** How long after a finger lifts its press and its click may still arrive
+ *  (ms): a menu opened by a long press ignores them. */
+const LIFT_TAIL_MS = 350;
 
 /** An open completion list: the block and the trigger it belongs to, the
  *  entries, and the highlighted one. */
@@ -256,6 +265,9 @@ export const Outliner = forwardRef<HTMLDivElement, OutlinerProps>(
       virtualized = false,
       frame = true,
       toolbar = "auto",
+      blockMenu = true,
+      blockMenuItems,
+      blockHref,
       apiRef,
       "aria-label": ariaLabel,
       "aria-labelledby": ariaLabelledBy,
@@ -268,6 +280,7 @@ export const Outliner = forwardRef<HTMLDivElement, OutlinerProps>(
       onPaste,
       onDragOver,
       onDrop,
+      onContextMenu,
       ...rest
     } = props;
 
@@ -290,6 +303,22 @@ export const Outliner = forwardRef<HTMLDivElement, OutlinerProps>(
      *  (an outline of its own inside this one, which leaves this one holding
      *  the block it was editing). */
     const [ownCaret, setOwnCaret] = useState(false);
+    /** The block menu: the block it was opened on, the point, and its items.
+     *  It stays as it was while the menu closes, so that the items do not
+     *  change under the closing popup. */
+    const [menu, setMenu] = useState<{
+      id: BulletId;
+      x: number;
+      y: number;
+      items: OutlinerMenuItem[];
+      /** Opened from the row's key or the keyboard: the first item takes the
+       *  focus, so Enter chooses it. A right click and a long press leave the
+       *  choice to the pointer. */
+      first: boolean;
+    } | null>(null);
+    const [menuOpen, setMenuOpen] = useState(false);
+    const menuRef = useRef(menu);
+    menuRef.current = menu;
 
     // --- Zoom: everything below edits `value`, the view. Unzoomed it is the
     // whole tree; zoomed, a tree of one block (see zoom.ts) ---
@@ -371,6 +400,17 @@ export const Outliner = forwardRef<HTMLDivElement, OutlinerProps>(
     const treeRef = useRef<HTMLDivElement>(null);
     /** The touch toolbar's bar, which sits outside the root (a portal). */
     const toolbarRef = useRef<HTMLDivElement>(null);
+    const menuPopupRef = useRef<HTMLDivElement>(null);
+    /** Opens the block menu of a block at a point of the viewport, by a key
+     *  (the row's or the keyboard's), the pointer or a finger; false when there
+     *  is nothing to show. Set further down, where the items are made. */
+    const openMenuRef = useRef<
+      (id: BulletId, point: { x: number; y: number }, by: "key" | "pointer" | "touch") => boolean
+    >(() => false);
+    /** After a long press: until when a press outside the menu does not close
+     *  it. The finger that opened it is still down, and lifting it is no
+     *  press outside. */
+    const menuHeld = useRef(0);
     const rowRefs = useRef(new Map<BulletId, HTMLDivElement>());
     const editorRefs = useRef(new Map<BulletId, HTMLTextAreaElement>());
     const pendingCaret = useRef<Caret | null>(null);
@@ -1327,6 +1367,13 @@ export const Outliner = forwardRef<HTMLDivElement, OutlinerProps>(
         return;
       }
 
+      if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+        // The block menu, at the row's key (or the row's start without one).
+        const rect = (target.querySelector("[data-menu-key]") ?? target).getBoundingClientRect();
+        if (openMenuRef.current(id, { x: rect.left, y: rect.bottom }, "key")) e.preventDefault();
+        return;
+      }
+
       if (
         mod &&
         e.altKey &&
@@ -1606,10 +1653,13 @@ export const Outliner = forwardRef<HTMLDivElement, OutlinerProps>(
       onBlur?.(e);
       const root = rootRef.current;
       if (!root) return;
-      // The touch toolbar belongs to the outline, though its bar is outside
-      // the root.
+      // The touch toolbar and the block menu belong to the outline, though
+      // they are outside the root.
       const inside = (node: Node | null) =>
-        node !== null && (root.contains(node) || toolbarRef.current?.contains(node) === true);
+        node !== null &&
+        (root.contains(node) ||
+          toolbarRef.current?.contains(node) === true ||
+          menuPopupRef.current?.contains(node) === true);
       if (inside(e.relatedTarget as Node | null)) return;
       // The textarea of a block being left unmounts before the next one takes
       // the focus, so look again once that has happened.
@@ -1811,11 +1861,214 @@ export const Outliner = forwardRef<HTMLDivElement, OutlinerProps>(
             commands={commandsOn}
             onUpload={onUpload}
             toolbar={toolbar}
+            blockMenu={blockMenu}
+            blockMenuItems={blockMenuItems}
+            blockHref={blockHref}
             aria-label="Embedded block"
           />
         </EmbedChainContext>
       );
     };
+
+    // --- The block menu: a row's key, a right click, a long press, a key ---
+    /** The items for the block `id`: the defaults from what the outline knows,
+     *  then the application's say. They act on the selected blocks when the
+     *  block is among them, and on the block alone otherwise. */
+    const menuItemsFor = (id: BulletId): OutlinerMenuItem[] => {
+      const self = findBullet(value, id)?.bullet;
+      if (!self) return [];
+      const roots = targets(id);
+      const blocks = roots.flatMap((root) => findBullet(value, root)?.bullet ?? []);
+      const inView = zoomed !== null;
+      const movesOf = (root: BulletId | undefined) =>
+        structureMoves(flat, (root === undefined ? undefined : visible.get(root)) ?? -1, inView);
+      const rootIds = new Set(roots);
+      const removed = subtreeIds(blocks);
+      const facts: MenuFacts = {
+        blocks,
+        readOnly,
+        holdsRoot: rootId !== null && rootIds.has(rootId),
+        // The run moves as its first block going up and its last going down.
+        moves: {
+          moveUp: movesOf(roots[0]).moveUp,
+          moveDown: movesOf(roots[roots.length - 1]).moveDown,
+          indent: movesOf(roots[0]).indent,
+          outdent: roots.every((root) => movesOf(root).outdent),
+        },
+        zoomable,
+        links: blockHref ? roots.map(blockHref) : null,
+        references: findReferences(fullValue, rootIds),
+        under: removed.size - blocks.length,
+        orphaned: findReferences(fullValue, removed, removed).length,
+        mac: isMac(),
+      };
+      /** A change from the menu is an undo step of its own. */
+      const change = (next: OutlinerValue) => {
+        history.breakTyping();
+        return commit(next);
+      };
+      const run: MenuRun = {
+        copy: (text) => {
+          const clipboard = rootRef.current?.ownerDocument.defaultView?.navigator.clipboard;
+          // Refused or unsupported: nothing to report.
+          void clipboard?.writeText(text).catch(() => {});
+        },
+        edit: () => {
+          history.breakTyping();
+          goalX.current = null;
+          editAt({ id, edge: "end" });
+        },
+        duplicate: () => {
+          let next = latest.current.value;
+          const copies: BulletId[] = [];
+          for (const root of roots) {
+            const result = duplicateSubtree(next, root, latest.current.generateId);
+            if (!result) continue;
+            next = result.value;
+            copies.push(result.copyId);
+          }
+          // A block being edited keeps the caret; otherwise the copies are
+          // selected.
+          if (change(next) && !latest.current.editingId) {
+            select(copies[copies.length - 1] ?? null, copies[0] ?? null);
+          }
+        },
+        remove: () => {
+          const editing = latest.current.editingId;
+          history.breakTyping();
+          // The caret stays in a block that is not removed.
+          if (editing && !removed.has(editing)) {
+            commit(roots.reduce((tree, root) => deleteSubtree(tree, root), latest.current.value));
+          } else removeBlocks(roots);
+        },
+        move: (command) => {
+          const tree = latest.current.value;
+          let next = tree;
+          if (command === "moveUp" || command === "moveDown") {
+            // As the keys do: each block in turn, leading with the one in the
+            // direction of travel; if that one cannot move, none does.
+            const up = command === "moveUp";
+            for (const root of up ? roots : [...roots].reverse()) {
+              const moved = up ? moveUp(next, root) : moveDown(next, root);
+              if (moved === next) break;
+              next = moved;
+            }
+          } else {
+            next = roots.reduce(
+              (t, root) => (command === "indent" ? indent : outdent)(t, root),
+              tree,
+            );
+          }
+          change(next);
+        },
+        zoom: () => zoomTo(id),
+        fold: (collapsed) => {
+          change(
+            blocks.reduce(
+              (tree, block) =>
+                block.children?.length ? setCollapsed(tree, block.id, collapsed) : tree,
+              latest.current.value,
+            ),
+          );
+        },
+        jump: (to) => actions.jumpTo(to),
+      };
+      const defaults = defaultMenuItems(facts, run);
+      return blockMenuItems ? blockMenuItems({ block: self, blocks }, defaults) : defaults;
+    };
+    openMenuRef.current = (id, point, by) => {
+      if (!blockMenu || dragging) return false;
+      const items = menuItemsFor(id);
+      if (items.length === 0) return false;
+      menuHeld.current = 0;
+      if (by === "touch") {
+        // The finger is still down. When it lifts, the browser sends a press
+        // and a click to what is under it, which is now outside the menu.
+        menuHeld.current = Number.POSITIVE_INFINITY;
+        suppressClick.current = true;
+        const doc = rootRef.current?.ownerDocument;
+        const lifted = (event: PointerEvent) => {
+          doc?.removeEventListener("pointerup", lifted, true);
+          doc?.removeEventListener("pointercancel", lifted, true);
+          doc?.removeEventListener("pointerdown", lifted, true);
+          // A new press says the finger lifted unseen: it closes the menu as
+          // any press outside does.
+          const tail = event.type === "pointerdown" ? 0 : LIFT_TAIL_MS;
+          menuHeld.current = tail && performance.now() + tail;
+          setTimeout(() => {
+            suppressClick.current = false;
+          }, tail);
+        };
+        doc?.addEventListener("pointerup", lifted, true);
+        doc?.addEventListener("pointercancel", lifted, true);
+        doc?.addEventListener("pointerdown", lifted, true);
+      }
+      setMenu({ id, ...point, items, first: by === "key" });
+      setMenuOpen(true);
+      return true;
+    };
+    const closeMenu = useCallback((reason: string) => {
+      const outside = reason === "outside-press" || reason === "focus-out";
+      if (outside && performance.now() < menuHeld.current) return;
+      setMenuOpen(false);
+    }, []);
+    /** The key at the end of a row. */
+    const handleMenuKey = useCallback((id: BulletId, key: HTMLElement) => {
+      const rect = key.getBoundingClientRect();
+      openMenuRef.current(id, { x: rect.left, y: rect.bottom }, "key");
+    }, []);
+    /** The row of this outline that a right click or a long press on `target`
+     *  asks the menu of. Null where the browser's own menu, or an inner
+     *  outline's, serves better: the text being edited (spelling, paste), a
+     *  link, and a table, a board, an image or an embedded block. */
+    const menuRow = (target: Element): BulletId | null => {
+      const root = rootRef.current;
+      // An event from the menu itself arrives here through React's tree.
+      if (!root?.contains(target)) return null;
+      if (target.closest("textarea, input, a[href]")) return null;
+      const row = ownRow(root, target);
+      if (!row) return null;
+      const widget = target.closest("[data-widget]");
+      if (widget && row.contains(widget)) return null;
+      return row.getAttribute("data-bullet-id");
+    };
+    const handleContextMenu = (e: ReactMouseEvent<HTMLDivElement>) => {
+      onContextMenu?.(e);
+      if (e.defaultPrevented || !blockMenu) return;
+      // A key that opened the menu may be followed by this event.
+      if (menuOpen) {
+        e.preventDefault();
+        return;
+      }
+      const id = menuRow(e.target as Element);
+      if (id && openMenuRef.current(id, { x: e.clientX, y: e.clientY }, "pointer")) {
+        e.preventDefault();
+      }
+    };
+    // A long press with a finger opens the same menu: iOS Safari fires no
+    // `contextmenu` event. A press on the bullet is the start of a drag.
+    const longPress = useLongPress(
+      (point, target) => {
+        if (target.closest("[data-bullet-handle]")) return;
+        const id = menuRow(target);
+        if (id) openMenuRef.current(id, point, "touch");
+      },
+      { enabled: blockMenu },
+    );
+    /** Where the focus goes when the menu closes: the text being edited, else
+     *  the selected block, else the block the menu was on. A copy from another
+     *  block's menu so leaves the caret where it was, and an item that moved
+     *  the caret or the selection has the focus follow it. */
+    const menuFinalFocus = useCallback((): HTMLElement | false => {
+      const { editingId: editing, activeId: active } = latest.current;
+      const on = menuRef.current?.id;
+      return (
+        (editing && editorRefs.current.get(editing)) ||
+        (active && rowRefs.current.get(active)) ||
+        (on && rowRefs.current.get(on)) ||
+        false
+      );
+    }, []);
 
     useImperativeHandle(
       apiRef,
@@ -1848,6 +2101,17 @@ export const Outliner = forwardRef<HTMLDivElement, OutlinerProps>(
                 ? { id: editing, start: textarea.selectionStart, end: textarea.selectionEnd }
                 : null,
           };
+        },
+        openMenu: (id) => {
+          if (!reveal(id)) return;
+          // After the render that shows the block: its row gives the place.
+          const view = rootRef.current?.ownerDocument.defaultView ?? window;
+          view.requestAnimationFrame(() => {
+            const row = rowRefs.current.get(id);
+            if (!row) return;
+            const rect = (row.querySelector("[data-menu-key]") ?? row).getBoundingClientRect();
+            openMenuRef.current(id, { x: rect.left, y: rect.bottom }, "key");
+          });
         },
         undo: () => travel("undo"),
         redo: () => travel("redo"),
@@ -1968,6 +2232,8 @@ export const Outliner = forwardRef<HTMLDivElement, OutlinerProps>(
           onEditorSelect={refreshCompletion}
           onBulletClick={zoomable && !isRoot ? handleBulletClick : undefined}
           onBulletPointerDown={canDrag && !isRoot ? handleBulletPointerDown : undefined}
+          onMenu={blockMenu ? handleMenuKey : undefined}
+          menuOpen={menuOpen && menu?.id === id}
           registerRow={registerRow}
           registerEditor={registerEditor}
         />
@@ -1991,6 +2257,8 @@ export const Outliner = forwardRef<HTMLDivElement, OutlinerProps>(
         onPaste={handlePaste}
         onDragOver={handleFileDragOver}
         onDrop={handleFileDrop}
+        onContextMenu={handleContextMenu}
+        {...longPress}
       >
         {zoomed && !embedded && (
           <nav className={styles.breadcrumb} aria-label="Zoom path">
@@ -2094,6 +2362,19 @@ export const Outliner = forwardRef<HTMLDivElement, OutlinerProps>(
             onCommand={handleToolbarCommand}
             onPlaced={placeToolbar}
           />
+        )}
+        {menu && (
+          <Suspense fallback={null}>
+            <OutlinerMenu
+              at={menu}
+              open={menuOpen}
+              items={menu.items}
+              focusFirst={menu.first}
+              popupRef={menuPopupRef}
+              finalFocus={menuFinalFocus}
+              onClose={closeMenu}
+            />
+          </Suspense>
         )}
         {completion && completionAnchor && (
           <Popover.Root

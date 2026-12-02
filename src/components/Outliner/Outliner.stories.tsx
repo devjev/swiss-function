@@ -8,6 +8,8 @@ import type {
   OutlinerCompletion,
   OutlinerCompletionRequest,
   OutlinerHandle,
+  OutlinerMenuItem,
+  OutlinerMenuTarget,
   OutlinerValue,
 } from "./types";
 
@@ -502,6 +504,61 @@ export const BlockRefs: Story = () => {
         follow.
       </Note>
       <Outliner value={value} onChange={setValue} resolveBlockRef={resolveBlockRef} />
+    </div>
+  );
+};
+
+const MENU_SAMPLE: OutlinerValue = [
+  {
+    id: "acme",
+    content: "Acme GmbH #customer",
+    children: [
+      { id: "acme-country", content: "country:: [[Switzerland]]" },
+      { id: "acme-revenue", content: "revenue:: 1'200'000" },
+    ],
+  },
+  { id: "rule", content: "A customer with revenue above 1 000 000 is a key account." },
+  { id: "visit", content: "[ ] Visit ((acme)) in January" },
+  { id: "note", content: "The terms are in ((acme)), under revenue." },
+];
+
+export const BlockMenu: Story = () => {
+  const [value, setValue] = useState<OutlinerValue>(MENU_SAMPLE);
+  const [chosen, setChosen] = useState("nothing yet");
+  const blockHref = useCallback((id: string) => `https://example.test/notes#${id}`, []);
+  const resolveBlockRef = useCallback((id: string) => findContent(value, id), [value]);
+  // The application's own items: the defaults, without the embed, and one more.
+  const blockMenuItems = useCallback(
+    (target: OutlinerMenuTarget, defaults: OutlinerMenuItem[]): OutlinerMenuItem[] => [
+      ...defaults.filter((item) => item.id !== "copy-embed"),
+      {
+        id: "explain",
+        label: "Why does this hold",
+        separatorBefore: true,
+        onSelect: () =>
+          setChosen(`Why does this hold: ${target.blocks.map((b) => b.id).join(", ")}`),
+      },
+    ],
+    [],
+  );
+  return (
+    <div style={frame}>
+      <Note>
+        The key at the end of a row opens the block's menu; so do a right click on a block at rest,
+        a long press, and Shift+F10 on a selected block. It acts on the selected blocks when it is
+        opened on one of them. Write in one block, copy the reference of another from its menu, and
+        paste: the caret has not moved. "Acme GmbH" is referenced by two blocks, which its menu
+        lists and its Delete counts.
+      </Note>
+      <Outliner
+        value={value}
+        onChange={setValue}
+        resolveBlockRef={resolveBlockRef}
+        blockHref={blockHref}
+        blockMenuItems={blockMenuItems}
+        aria-label="Customers"
+      />
+      <p style={{ margin: "var(--sf-unit) 0 0" }}>The application's item chose: {chosen}</p>
     </div>
   );
 };

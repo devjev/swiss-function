@@ -35,6 +35,14 @@ interface HarnessProps {
   /** What the `api-edit` and `api-select` buttons act on. */
   apiTarget?: BulletId;
   apiOffset?: number;
+  /** The block menu: `false` takes it away. */
+  blockMenu?: boolean;
+  /** The application's say over the menu's items: `"extra"` drops "Copy
+   *  embed" and adds "Explain", which prints the blocks it was chosen for in
+   *  the `picked` output; `"none"` returns an empty list. */
+  menuItems?: "extra" | "none";
+  /** Give each block the address `https://example.test/#<id>`. */
+  withHref?: boolean;
 }
 
 const PAGES = ["Project Alpha", "Project Beta", "Daily notes"];
@@ -79,6 +87,9 @@ export function OutlinerHarness({
   toolbar,
   apiTarget = "",
   apiOffset,
+  blockMenu,
+  menuItems,
+  withHref,
 }: HarnessProps) {
   const many = useMemo<OutlinerValue | null>(
     () =>
@@ -114,6 +125,23 @@ export function OutlinerHarness({
       virtualized={rows !== undefined}
       onUpload={withUpload ? (files) => files.map((file) => `upload:${file.name}`) : undefined}
       toolbar={toolbar}
+      blockMenu={blockMenu}
+      blockMenuItems={
+        menuItems === "none"
+          ? () => []
+          : menuItems === "extra"
+            ? (target, defaults) => [
+                ...defaults.filter((item) => item.id !== "copy-embed"),
+                {
+                  id: "explain",
+                  label: "Explain",
+                  separatorBefore: true,
+                  onSelect: () => setPicked(`explain:${target.blocks.map((b) => b.id).join(",")}`),
+                },
+              ]
+            : undefined
+      }
+      blockHref={withHref ? (id) => `https://example.test/#${id}` : undefined}
       apiRef={api}
     />
   );
@@ -146,6 +174,9 @@ export function OutlinerHarness({
         onClick={() => setPicked(JSON.stringify(api.current?.getSelection()))}
       >
         read
+      </button>
+      <button type="button" data-testid="api-menu" onClick={() => api.current?.openMenu(apiTarget)}>
+        menu
       </button>
       <button type="button" data-testid="api-undo" onClick={() => api.current?.undo()}>
         undo

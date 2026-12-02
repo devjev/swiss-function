@@ -429,6 +429,26 @@ export function insertSiblingsAfter(
   return result;
 }
 
+/** A copy of the bullet `id` with its children, put in as its next sibling.
+ *  Every block of the copy has a new id, so a reference to a block of the
+ *  original keeps pointing at the original. Null when the id is not in the
+ *  tree. */
+export function duplicateSubtree(
+  bullets: OutlinerValue,
+  id: BulletId,
+  generateId: () => BulletId,
+): { value: OutlinerValue; copyId: BulletId } | null {
+  const f = findBullet(bullets, id);
+  if (!f) return null;
+  const copyOf = (bullet: Bullet): Bullet => ({
+    ...bullet,
+    id: generateId(),
+    ...(bullet.children ? { children: bullet.children.map(copyOf) } : null),
+  });
+  const copy = copyOf(f.bullet);
+  return { value: insertAfter(bullets, id, copy), copyId: copy.id };
+}
+
 /** Replace a bullet's text and children (pasting into an empty block). */
 export function fillBullet(
   bullets: OutlinerValue,

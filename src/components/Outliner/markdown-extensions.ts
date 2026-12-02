@@ -30,6 +30,12 @@ const TAG_RE = /(?<![\p{L}\p{N}_&/#([\]\\])#([\p{L}\p{N}_/-]+)/gu;
 // an opening bracket) leaves it alone.
 const BRACKET_TAG_RE = /(?<![\p{L}\p{N}_&/#(\]\\])#\[([^\]\n]+)\]\(wiki:/gu;
 
+/** The ids a block's text refers to with `((id))`, an embed's among them, in
+ *  the order they stand. */
+export function blockRefs(content: string): string[] {
+  return Array.from(content.matchAll(BLOCK_RE), (match) => (match[1] as string).trim());
+}
+
 /** A span inside a block's text that a registered type renders: `$x$`. */
 export interface InlineSpan {
   open: string;

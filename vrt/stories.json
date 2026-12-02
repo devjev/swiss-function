@@ -541,6 +541,7 @@
   "notebook--error-propagation",
   "notebook--playground",
   "outliner--assisted",
+  "outliner--block-menu",
   "outliner--block-refs",
   "outliner--block-types",
   "outliner--editable",

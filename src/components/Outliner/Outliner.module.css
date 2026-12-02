@@ -359,7 +359,7 @@
 
 /* Copy-block-reference button: hidden until row hover or focus.
    Click writes `((bullet-id))` to the clipboard. */
-.copyRefButton {
+.menuKey {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -370,42 +370,90 @@
   border: 1px solid var(--sf-color-border);
   border-radius: var(--sf-radius-default);
   color: var(--sf-color-fg);
-  font-family: var(--sf-font-mono);
-  font-size-adjust: var(--sf-font-mono-adjust);
-  font-size: var(--sf-font-size-sm);
   cursor: pointer;
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--sf-duration-fast) var(--sf-ease-out);
 }
 
-.copyRefButton:focus-visible {
+.menuKey:focus-visible {
   opacity: 1;
   pointer-events: auto;
 }
 
 /* Without a hovering pointer the key shows on the block in use. */
 @media not ((hover: hover) and (pointer: fine)) {
-  .row[data-active] .copyRefButton {
+  .row[data-active] .menuKey {
     opacity: 1;
     pointer-events: auto;
   }
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .row:hover .copyRefButton {
+  .row:hover .menuKey {
     opacity: 1;
     pointer-events: auto;
   }
-  .copyRefButton:hover {
+  .menuKey:hover {
     background-color: var(--sf-color-bg-subtle);
   }
 }
 
-.copyRefButton[data-copied] {
+/* The row whose menu is open keeps its key, pressed, and says so. */
+.row[data-menu] {
+  background-color: var(--sf-color-bg-subtle);
+}
+.row[data-menu] .menuKey {
+  opacity: 1;
+  pointer-events: auto;
   color: var(--sf-color-primary);
   border-color: var(--sf-color-primary);
-  opacity: 1;
+}
+
+/* The block menu has no button of its own (see OutlinerMenu.tsx). */
+.menuTrigger {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  inline-size: 0;
+  block-size: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  pointer-events: none;
+}
+
+/* As wide as its longest label up to 16 units, where a label wraps (a Delete
+   that names what goes with the block), and never larger than the room the
+   positioner has: a long list scrolls inside the popup. The explicit
+   max-content is needed because the portal gives the positioner a
+   containing block with no width, which would set every label at its
+   narrowest. */
+.menuPopup {
+  inline-size: max-content;
+  max-inline-size: min(calc(var(--sf-unit) * 16), var(--available-width, 100vw));
+  max-block-size: var(--available-height, 100dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.menuItem {
+  justify-content: space-between;
+  gap: calc(var(--sf-unit) * 1.5);
+}
+
+.menuItem[data-tone="danger"] {
+  color: var(--sf-color-danger);
+}
+
+/* The chord stays whole beside a label that wraps. */
+.menuShortcut {
+  flex: none;
+  font-family: var(--sf-font-mono);
+  font-size-adjust: var(--sf-font-mono-adjust);
+  font-size: var(--sf-font-size-sm);
+  color: var(--sf-color-muted);
 }
 
 .content {
@@ -829,7 +877,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .fold,
-  .copyRefButton {
+  .menuKey {
     transition: none;
   }
 }

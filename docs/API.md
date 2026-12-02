@@ -3130,6 +3130,9 @@ block is a `treeitem` with `aria-level`, `aria-posinset` and `aria-setsize`.
 | `virtualized` | `boolean` | `false` | Render only the rows on screen. The outline then scrolls inside itself: give it, or its parent, a height. |
 | `frame` | `boolean` | `true` | The border, background and padding around the outline. |
 | `toolbar` | `boolean \| "auto"` | `"auto"` | The touch toolbar (below): the structure commands as keys above the on-screen keyboard while a block is edited. `"auto"` shows it where the primary pointer is a finger (`(pointer: coarse)`), `true` on any device, `false` never. Never in read-only mode. |
+| `blockMenu` | `boolean` | `true` | The block menu (below): a key at the end of each row, a right click, a long press, and Shift+F10 or the Menu key. `false` takes the key and the menu away. |
+| `blockMenuItems` | `(target: OutlinerMenuTarget, defaults: OutlinerMenuItem[]) => OutlinerMenuItem[]` | n/a | The menu's items: return the list to show. `target` is `{ block, blocks }`: the block the menu was opened on, and the blocks the items act on. An empty list opens no menu. |
+| `blockHref` | `(id: string) => string` | n/a | The address of a block, for the menu's "Copy link". The outline knows no addresses; without it the item is absent. |
 | `apiRef` | `Ref<OutlinerHandle>` | n/a | Imperative controls, below. |
 
 **Two levels of focus.** In a block's text the keys edit. Escape steps out to
@@ -3215,6 +3218,63 @@ parent, → unfolds or goes to the first child, Home / End, Enter or F2 enter th
 text at its end. Tab / Shift+Tab indent and outdent every selected block, the
 move chords move them together, Backspace / Delete remove them with their
 children, Mod+Z / Mod+Shift+Z undo and redo, Escape releases.
+
+**Block menu.** One menu lists what can be done with a block. It opens from the
+key at the end of a row (shown on hover, and on the block in use where no
+pointer hovers), from a right click on a block at rest, from a long press with
+a finger, and from Shift+F10 or the Menu key on the focused block. It acts on
+the block it was opened on, or on the selected blocks when that block is among
+them. Opening it changes nothing in the outline: it selects no block and ends no
+edit, and when it closes the focus is where it was, so a person writing one
+block can copy the reference of another and paste it. An item that moves the
+caret or the selection (Edit, Delete, a referring block) has the focus follow.
+The browser's own menu stays in the text being edited (spelling, paste), on a
+link, and inside a table, a board or an image; an embedded block has the menu of
+its own outline. The row whose menu is open carries `data-menu`.
+
+| Item (`id`) | Does |
+| --- | --- |
+| Copy block reference (`copy-reference`) | `((id))`, one per line for several blocks. It stands first: from the key, Enter chooses it. |
+| Copy id (`copy-id`) | The id alone. |
+| Copy link (`copy-link`) | `blockHref(id)`; absent without the prop. |
+| Copy embed (`copy-embed`) | `{{embed ((id))}}`. |
+| Copy as Markdown (`copy-markdown`) | The blocks with their children as a markdown list, as the clipboard writes them. |
+| Edit (`edit`) | The caret at the end of the block. One block only. |
+| Duplicate (`duplicate`) | A copy with its children after the block, every block of it under a new id. One undo step. |
+| Move up, Move down, Indent, Outdent (`move-up`, `move-down`, `indent`, `outdent`) | As the keys do. An item that would change nothing is disabled. |
+| Zoom in (`zoom`) | One block, where `zoomable`. |
+| Fold, Unfold (`fold`, `unfold`) | A block with children. |
+| Referenced by (`reference:<id>`) | The blocks whose text holds `((id))`, an embed among them: a group of up to eight items, each of which goes to its block, then a count of the rest (`references-more`). |
+| Delete (`delete`) | The blocks with their children. The label says what goes: "Delete with 4 blocks under it", "Delete 3 blocks", and "(referenced by 2 blocks)" where blocks outside refer to a block that goes, since their references are left pointing at nothing. |
+
+Read-only mode keeps the copies, the view items and the references. The view's
+root (the zoomed block, or the block an embedded outline shows) has no
+Duplicate, no move, no Zoom, no fold and no Delete. An item shows the chord that
+does the same on a selected block.
+
+An `OutlinerMenuItem` is `{ id, label, onSelect, disabled?, separatorBefore?,
+group?, tone?, shortcut? }`: `separatorBefore` draws a rule above the item,
+`group` a heading under that rule (the items up to the next rule are its group),
+`tone: "danger"` sets an item that destroys something in the danger colour, and
+`shortcut` is the chord shown at its end. `blockMenuItems` receives the defaults
+and returns the list: add to it, reorder it, or drop from it by `id`. The first
+default item of each group carries the group's rule, so a list without that item
+(`edit`, `move-up`, `zoom`, `delete`) sets `separatorBefore` on the item that now
+leads the group.
+
+```tsx
+<Outliner
+  value={tree}
+  onChange={setTree}
+  blockHref={(id) => `${location.origin}/notes#${id}`}
+  blockMenuItems={({ block }, defaults) => [
+    ...defaults.filter((item) => item.id !== "copy-embed"),
+    { id: "explain", label: "Why does this hold", separatorBefore: true, onSelect: () => explain(block.id) },
+  ]}
+/>
+```
+
+The menu's code loads with its first opening.
 
 **History.** One undo stack for text and structure (200 steps). A step restores
 the tree and the caret or selection as they were; keystrokes in one block join
@@ -3337,6 +3397,7 @@ block reached from afar (End, an undo, `apiRef.edit`) is scrolled into view.
 | `select(id \| null)` | Selects one block and focuses it; `null` clears the selection. Unfolds the block's ancestors, and zooms out when it is outside the zoomed block. |
 | `edit(id, offset?)` | Puts the caret in the block's text at `offset` of its markdown source (the end when omitted), revealing it as `select` does. A no-op in read-only mode. |
 | `getSelection()` | `{ blocks, editing }`: the selected blocks' roots top to bottom (empty while a block is being edited), and `{ id, start, end }` for the block with the caret, else `null`. |
+| `openMenu(id)` | Opens the block menu of a block at its row, the first item focused. Reveals the block as `select` does. A no-op when `blockMenu` is off or the menu has no items. |
 | `undo()` / `redo()` | One step of the outline's history. |
 
 **Registered block types.** `blockTypes` takes types the outline does not ship.

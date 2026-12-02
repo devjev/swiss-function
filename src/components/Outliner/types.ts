@@ -105,6 +105,34 @@ export interface OutlinerBlockType {
   };
 }
 
+/** One entry of the block menu. */
+export interface OutlinerMenuItem {
+  /** A stable name, so that `blockMenuItems` can find, move or drop a default
+   *  item (`"copy-reference"`, `"delete"`, ...). */
+  id: string;
+  label: string;
+  onSelect: () => void;
+  /** Greys the item out and ignores a choice. */
+  disabled?: boolean;
+  /** A rule above the item, to set a group apart. */
+  separatorBefore?: boolean;
+  /** A heading above the item, under the rule. */
+  group?: string;
+  /** `"danger"` for an item that destroys something. */
+  tone?: "danger";
+  /** The chord that does the same, shown at the end of the item. */
+  shortcut?: string;
+}
+
+/** What the block menu was opened on. */
+export interface OutlinerMenuTarget {
+  /** The block whose key, right click, long press or menu key opened it. */
+  block: Bullet;
+  /** The blocks the items act on: the selected blocks when `block` is among
+   *  them, else `block` alone. A block stands for its children. */
+  blocks: Bullet[];
+}
+
 /** What is selected in the outline, as `apiRef.getSelection()` reports it. */
 export interface OutlinerSelection {
   /** The selected blocks: the roots of the selection, top to bottom (a block
@@ -129,6 +157,9 @@ export interface OutlinerHandle {
    *  read-only mode. */
   edit: (id: BulletId, offset?: number) => void;
   getSelection: () => OutlinerSelection;
+  /** Open the block menu of a block, at its row. Reveals the block as `select`
+   *  does. A no-op when `blockMenu` is off or the menu has no items. */
+  openMenu: (id: BulletId) => void;
   undo: () => void;
   redo: () => void;
 }
@@ -201,6 +232,19 @@ export interface OutlinerProps extends Omit<HTMLAttributes<HTMLDivElement>, "onC
    *  edited. `"auto"` (default) shows it on a device whose primary pointer is
    *  a finger, `true` on any device, `false` never. Never in read-only mode. */
   toolbar?: boolean | "auto";
+  /** The block menu: a key at the end of each row, a right click on a block
+   *  at rest, a long press with a finger, and Shift+F10 or the Menu key on the
+   *  focused block. It copies a block's reference, id or link, edits,
+   *  duplicates, deletes, moves, folds and zooms, and lists the blocks that
+   *  refer to it. Default true; `false` takes the key and the menu away. */
+  blockMenu?: boolean;
+  /** The items of the block menu. Receives what the menu was opened on and
+   *  the default items; return the list to show (add to it, reorder it, drop
+   *  from it by `id`). An empty list opens no menu. */
+  blockMenuItems?: (target: OutlinerMenuTarget, defaults: OutlinerMenuItem[]) => OutlinerMenuItem[];
+  /** The address of a block, for the menu's "Copy link". The outline knows no
+   *  addresses; without this prop the item is absent. */
+  blockHref?: (id: BulletId) => string;
   /** Imperative controls: focus, select, edit, read the selection, undo. */
   apiRef?: Ref<OutlinerHandle>;
 }

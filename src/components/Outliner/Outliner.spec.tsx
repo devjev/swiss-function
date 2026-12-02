@@ -1635,3 +1635,290 @@ test("a pasted ordered list keeps its numbers", async ({ mount, page }) => {
   await clipboard(page, "paste", "7. first\n8. second");
   await expect(tree(component)).toContainText("0 new:1. first\n0 new:2. second");
 });
+
+test.describe("the block menu", () => {
+  test.use({ permissions: ["clipboard-read", "clipboard-write"] });
+
+  const REFS: OutlinerValue = [
+    { id: "a", content: "Alpha", children: [{ id: "a1", content: "see ((b)) here" }] },
+    { id: "b", content: "Bravo" },
+    { id: "c", content: "Charlie" },
+  ];
+  const item = (page: Page, name: string | RegExp) => page.getByRole("menuitem", { name });
+  const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
+  /** Open the menu of a block from the key at the end of its row. */
+  async function openFromKey(root: Locator, id: string) {
+    await row(root, id).hover();
+    await row(root, id).getByRole("button", { name: "Block menu" }).click();
+  }
+  /** The selection of the blocks `from` to `to`, made with the keys. */
+  async function selectRun(root: Locator, page: Page, from: string, steps: number) {
+    await row(root, from).click();
+    await page.keyboard.press("Escape");
+    for (let i = 0; i < steps; i++) await page.keyboard.press("Shift+ArrowDown");
+  }
+
+  test("the key at the end of a row opens it, and the first item copies the reference", async ({
+    mount,
+    page,
+  }) => {
+    const component = await mount(<OutlinerHarness initial={TREE} />);
+    await openFromKey(component, "b");
+    await expect(page.getByRole("menu", { name: "Block menu" })).toBeVisible();
+    await expect(row(component, "b")).toHaveAttribute("data-menu", "true");
+    // The reference stands first: the key and then Enter does what a click did.
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    expect(await clipboard(page)).toBe("((b))");
+    await expect(row(component, "b")).not.toHaveAttribute("data-menu", "true");
+  });
+
+  test("a copy from another block's menu leaves the caret where it was", async ({
+    mount,
+    page,
+  }) => {
+    const component = await mount(<OutlinerHarness initial={TREE} />);
+    await caretIn(component, "a1", 3);
+    await openFromKey(component, "b");
+    await item(page, "Copy id").click();
+    expect(await clipboard(page)).toBe("b");
+    await expect.poll(() => caret(page)).toEqual({ id: "a1", at: 3, text: "Alpha one" });
+    // The text takes the keys again.
+    await page.keyboard.type("X");
+    await expect(tree(component)).toContainText("a1:AlpXha one");
+  });
+
+  test("a right click on a block at rest opens it; in the text being edited it does not", async ({
+    mount,
+    page,
+  }) => {
+    const component = await mount(<OutlinerHarness initial={TREE} />);
+    await row(component, "b").click({ button: "right" });
+    await expect(item(page, "Copy block reference")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+
+    const editor = await caretIn(component, "a1", 2);
+    await editor.click({ button: "right" });
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    // A right click on another block opens that block's menu, and the caret
+    // comes back when it closes.
+    await row(component, "b").click({ button: "right" });
+    await expect(row(component, "b")).toHaveAttribute("data-menu", "true");
+    await page.keyboard.press("Escape");
+    await expect.poll(async () => (await caret(page))?.id).toBe("a1");
+  });
+
+  test("Shift+F10 opens it on the selected block, and Escape gives the row the focus back", async ({
+    mount,
+    page,
+  }) => {
+    const component = await mount(<OutlinerHarness initial={TREE} />);
+    await row(component, "b").click();
+    await page.keyboard.press("Escape");
+    await expect(row(component, "b")).toBeFocused();
+    await page.keyboard.press("Shift+F10");
+    await expect(page.getByRole("menu", { name: "Block menu" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(row(component, "b")).toBeFocused();
+    await expect(row(component, "b")).toHaveAttribute("data-selected", "true");
+  });
+
+  test("delete says what goes with the block, and removes it", async ({ mount, page }) => {
+    const component = await mount(<OutlinerHarness initial={REFS} />);
+    await row(component, "b").click({ button: "right" });
+    // a1 refers to b, and is left pointing at nothing.
+    await item(page, "Delete (referenced by 1 block)").click();
+    await expect(tree(component)).toHaveText("0 a:Alpha\n1 a1:see ((b)) here\n0 c:Charlie");
+
+    await row(component, "a").click({ button: "right" });
+    await item(page, "Delete with 1 block under it").click();
+    await expect(tree(component)).toHaveText("0 c:Charlie");
+  });
+
+  test("it acts on the selected blocks when it is opened on one of them", async ({
+    mount,
+    page,
+  }) => {
+    const component = await mount(<OutlinerHarness initial={REFS} />);
+    await selectRun(component, page, "b", 1);
+    await row(component, "c").click({ button: "right" });
+    await expect(item(page, "Copy block references")).toBeVisible();
+    await expect(item(page, "Edit")).toHaveCount(0);
+    await item(page, /^Delete 2 blocks/).click();
+    await expect(tree(component)).toHaveText("0 a:Alpha\n1 a1:see ((b)) here");
+    // Outside the selection it is the block alone.
+    await selectRun(component, page, "a", 0);
+    await row(component, "a1").click({ button: "right" });
+    await expect(item(page, "Copy block reference")).toBeVisible();
+    await expect(item(page, "Edit")).toBeVisible();
+  });
+
+  test("edit puts the caret at the end of the block", async ({ mount, page }) => {
+    const component = await mount(<OutlinerHarness initial={TREE} />);
+    await row(component, "b").click({ button: "right" });
+    await item(page, "Edit").click();
+    await expect.poll(() => caret(page)).toEqual({ id: "b", at: 5, text: "Bravo" });
+  });
+
+  test("duplicate puts a copy with its children after the block", async ({ mount, page }) => {
+    const component = await mount(<OutlinerHarness initial={TREE} />);
+    await row(component, "a").click({ button: "right" });
+    await item(page, "Duplicate").click();
+    await expect(tree(component)).toHaveText(
+      [
+        "0 a:Alpha",
+        "1 a1:Alpha one",
+        "1 a2:Alpha two",
+        "0 new:Alpha",
+        "1 new:Alpha one",
+        "1 new:Alpha two",
+        "0 b:Bravo",
+      ].join("\n"),
+    );
+    // One undo step.
+    await component.getByTestId("api-undo").click();
+    await expect(tree(component)).toHaveText(
+      "0 a:Alpha\n1 a1:Alpha one\n1 a2:Alpha two\n0 b:Bravo",
+    );
+  });
+
+  test("a move that would change nothing is disabled; the others move the block", async ({
+    mount,
+    page,
+  }) => {
+    const component = await mount(<OutlinerHarness initial={TREE} />);
+    await row(component, "b").click({ button: "right" });
+    await expect(item(page, "Move down")).toHaveAttribute("aria-disabled", "true");
+    await expect(item(page, "Outdent")).toHaveAttribute("aria-disabled", "true");
+    await item(page, "Indent").click();
+    await expect(tree(component)).toHaveText(
+      "0 a:Alpha\n1 a1:Alpha one\n1 a2:Alpha two\n1 b:Bravo",
+    );
+    await row(component, "b").click({ button: "right" });
+    await item(page, "Move up").click();
+    await expect(tree(component)).toHaveText(
+      "0 a:Alpha\n1 a1:Alpha one\n1 b:Bravo\n1 a2:Alpha two",
+    );
+  });
+
+  test("fold and zoom do what their keys do", async ({ mount, page }) => {
+    const component = await mount(<OutlinerHarness initial={TREE} />);
+    await row(component, "a").click({ button: "right" });
+    await item(page, /^Fold/).click();
+    await expect(tree(component)).toHaveText("0 a:Alpha\n0 b:Bravo");
+    await row(component, "a").click({ button: "right" });
+    await expect(item(page, /^Fold/)).toHaveCount(0);
+    await item(page, /^Unfold/).click();
+    await expect(tree(component)).toContainText("a1:Alpha one");
+    await row(component, "a").click({ button: "right" });
+    await item(page, "Zoom in").click();
+    await expect(component.getByTestId("root")).toHaveText("a");
+    // The zoomed block stays where it is: no delete, no move, no zoom.
+    await row(component, "a").click({ button: "right" });
+    await expect(item(page, "Copy block reference")).toBeVisible();
+    await expect(item(page, /^Delete/)).toHaveCount(0);
+    await expect(item(page, "Move up")).toHaveCount(0);
+    await expect(item(page, "Zoom in")).toHaveCount(0);
+  });
+
+  test("it lists the blocks that refer to the block, and goes to one", async ({ mount, page }) => {
+    const component = await mount(<OutlinerHarness initial={REFS} />);
+    await row(component, "b").click({ button: "right" });
+    await expect(page.getByRole("group", { name: "Referenced by" })).toBeVisible();
+    await item(page, "see b here").click();
+    await expect.poll(async () => (await caret(page))?.id).toBe("a1");
+  });
+
+  test("the link is offered when the application gives addresses", async ({ mount, page }) => {
+    const component = await mount(<OutlinerHarness initial={TREE} withHref />);
+    await row(component, "b").click({ button: "right" });
+    await item(page, "Copy link").click();
+    expect(await clipboard(page)).toBe("https://example.test/#b");
+  });
+
+  test("read-only keeps copy and view", async ({ mount, page }) => {
+    const component = await mount(<OutlinerHarness initial={TREE} readOnly />);
+    await row(component, "a").click({ button: "right" });
+    await expect(item(page, "Copy as Markdown")).toBeVisible();
+    await expect(item(page, /^Fold/)).toBeVisible();
+    await expect(item(page, "Edit")).toHaveCount(0);
+    await expect(item(page, "Duplicate")).toHaveCount(0);
+    await expect(item(page, /^Delete/)).toHaveCount(0);
+    await item(page, "Copy as Markdown").click();
+    expect(await clipboard(page)).toBe("- Alpha\n  - Alpha one\n  - Alpha two");
+  });
+
+  test("the application adds and drops items", async ({ mount, page }) => {
+    const component = await mount(<OutlinerHarness initial={TREE} menuItems="extra" />);
+    await row(component, "a1").click({ button: "right" });
+    await expect(item(page, "Copy embed")).toHaveCount(0);
+    await item(page, "Explain").click();
+    await expect(component.getByTestId("picked")).toHaveText("explain:a1");
+  });
+
+  test("an empty list opens no menu", async ({ mount, page }) => {
+    const component = await mount(<OutlinerHarness initial={TREE} menuItems="none" />);
+    await row(component, "b").click({ button: "right" });
+    await openFromKey(component, "b");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+  });
+
+  test("blockMenu={false} takes the key and the menu away", async ({ mount, page }) => {
+    const component = await mount(<OutlinerHarness initial={TREE} blockMenu={false} />);
+    await row(component, "b").hover();
+    await expect(component.getByRole("button", { name: "Block menu" })).toHaveCount(0);
+    await row(component, "b").click({ button: "right" });
+    await expect(page.getByRole("menu")).toHaveCount(0);
+  });
+
+  test("apiRef.openMenu opens it at the block's row", async ({ mount, page }) => {
+    const component = await mount(<OutlinerHarness initial={TREE} apiTarget="a2" />);
+    await component.getByTestId("api-menu").click();
+    await expect(page.getByRole("menu", { name: "Block menu" })).toBeVisible();
+    await expect(row(component, "a2")).toHaveAttribute("data-menu", "true");
+  });
+
+  test("an embedded block has a menu of its own", async ({ mount, page }) => {
+    const component = await mount(
+      <OutlinerHarness
+        initial={[
+          { id: "host", content: "{{embed ((b))}}" },
+          { id: "b", content: "Bravo", children: [{ id: "b1", content: "Bravo one" }] },
+        ]}
+      />,
+    );
+    const embedded = row(component, "host").locator('[data-bullet-id="b1"]');
+    await embedded.click({ button: "right" });
+    await expect(page.getByRole("menu")).toHaveCount(1);
+    await item(page, "Copy id").click();
+    expect(await clipboard(page)).toBe("b1");
+  });
+
+  test.describe("with a finger", () => {
+    test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 700 } });
+
+    test("a long press opens it, and lifting the finger leaves it open", async ({
+      mount,
+      page,
+    }) => {
+      const component = await mount(<OutlinerHarness initial={TREE} />);
+      const cdp = await page.context().newCDPSession(page);
+      const touch = (type: "touchStart" | "touchEnd", point?: { x: number; y: number }) =>
+        cdp.send("Input.dispatchTouchEvent", {
+          type,
+          touchPoints: point ? [{ x: point.x, y: point.y, id: 1 }] : [],
+        });
+      const box = await row(component, "b").boundingBox();
+      if (!box) throw new Error("the row is not laid out");
+      await touch("touchStart", { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+      await expect(item(page, "Copy block reference")).toBeVisible();
+      await touch("touchEnd");
+      await page.waitForTimeout(300);
+      await expect(item(page, "Copy block reference")).toBeVisible();
+      // The press did not enter the block.
+      await expect(row(component, "b").locator("textarea")).toHaveCount(0);
+    });
+  });
+});
