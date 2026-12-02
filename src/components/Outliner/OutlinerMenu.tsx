@@ -1,13 +1,16 @@
 import { Fragment, type ReactNode, type RefObject, useEffect } from "react";
+import { CircleCheck, CircleX, Info, Warning } from "../Icon";
 import { Menu } from "../Menu";
 import styles from "./Outliner.module.css";
-import type { OutlinerMenuItem } from "./types";
+import type { OutlinerMark, OutlinerMenuItem } from "./types";
 
 export interface OutlinerMenuProps {
   /** Where the menu opens, in the viewport. */
   at: { x: number; y: number };
   open: boolean;
   items: readonly OutlinerMenuItem[];
+  /** The marks on the block, shown above the items. */
+  notes: readonly OutlinerMark[];
   /** Give the first item the focus as the menu opens, so that Enter chooses
    *  it: for a menu opened from a key. */
   focusFirst: boolean;
@@ -42,6 +45,7 @@ export default function OutlinerMenu({
   at,
   open,
   items,
+  notes,
   focusFirst,
   popupRef,
   finalFocus,
@@ -88,6 +92,34 @@ export default function OutlinerMenu({
             finalFocus={finalFocus}
             aria-label="Block menu"
           >
+            {notes.length > 0 && (
+              <>
+                {/* biome-ignore lint/a11y/useSemanticElements: a fieldset is a form's group */}
+                <div className={styles.menuNotes} role="group" aria-label="Marks">
+                  {notes.map((note, index) => {
+                    const NoteGlyph =
+                      note.tone === "danger"
+                        ? CircleX
+                        : note.tone === "warning"
+                          ? Warning
+                          : note.tone === "success"
+                            ? CircleCheck
+                            : Info;
+                    return (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: the list is replaced as a whole, and two marks may say the same
+                      <div key={index} className={styles.menuNote} data-tone={note.tone}>
+                        <NoteGlyph size="0.95em" />
+                        <span>
+                          {note.source && <strong>{note.source}: </strong>}
+                          {note.label}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+                <Menu.Separator />
+              </>
+            )}
             {runs(items).map((run, index) => {
               const first = run[0] as OutlinerMenuItem;
               return (

@@ -121,6 +121,7 @@ import type {
   OutlinerBlockType,
   OutlinerCompletion,
   OutlinerHandle,
+  OutlinerMark,
   OutlinerMenuItem,
   OutlinerProps,
   OutlinerValue,
@@ -218,6 +219,7 @@ const OVERSCAN = 12;
 /** How long after a finger lifts its press and its click may still arrive
  *  (ms): a menu opened by a long press ignores them. */
 const LIFT_TAIL_MS = 350;
+const NO_MARKS: readonly OutlinerMark[] = [];
 
 /** An open completion list: the block and the trigger it belongs to, the
  *  entries, and the highlighted one. */
@@ -265,6 +267,7 @@ export const Outliner = forwardRef<HTMLDivElement, OutlinerProps>(
       virtualized = false,
       frame = true,
       toolbar = "auto",
+      marks,
       blockMenu = true,
       blockMenuItems,
       blockHref,
@@ -311,6 +314,8 @@ export const Outliner = forwardRef<HTMLDivElement, OutlinerProps>(
       x: number;
       y: number;
       items: OutlinerMenuItem[];
+      /** The block's marks, read at the head of the menu. */
+      notes: readonly OutlinerMark[];
       /** Opened from the row's key or the keyboard: the first item takes the
        *  focus, so Enter chooses it. A right click and a long press leave the
        *  choice to the pointer. */
@@ -1861,6 +1866,7 @@ export const Outliner = forwardRef<HTMLDivElement, OutlinerProps>(
             commands={commandsOn}
             onUpload={onUpload}
             toolbar={toolbar}
+            marks={marks}
             blockMenu={blockMenu}
             blockMenuItems={blockMenuItems}
             blockHref={blockHref}
@@ -1874,7 +1880,7 @@ export const Outliner = forwardRef<HTMLDivElement, OutlinerProps>(
     /** The items for the block `id`: the defaults from what the outline knows,
      *  then the application's say. They act on the selected blocks when the
      *  block is among them, and on the block alone otherwise. */
-    const menuItemsFor = (id: BulletId): OutlinerMenuItem[] => {
+    const menuItemsFor = (id: BulletId, notes: readonly OutlinerMark[]): OutlinerMenuItem[] => {
       const self = findBullet(value, id)?.bullet;
       if (!self) return [];
       const roots = targets(id);
@@ -1974,11 +1980,14 @@ export const Outliner = forwardRef<HTMLDivElement, OutlinerProps>(
         jump: (to) => actions.jumpTo(to),
       };
       const defaults = defaultMenuItems(facts, run);
-      return blockMenuItems ? blockMenuItems({ block: self, blocks }, defaults) : defaults;
+      return blockMenuItems
+        ? blockMenuItems({ block: self, blocks, marks: notes }, defaults)
+        : defaults;
     };
     openMenuRef.current = (id, point, by) => {
       if (!blockMenu || dragging) return false;
-      const items = menuItemsFor(id);
+      const notes = marks?.[id] ?? NO_MARKS;
+      const items = menuItemsFor(id, notes);
       if (items.length === 0) return false;
       menuHeld.current = 0;
       if (by === "touch") {
@@ -2003,7 +2012,7 @@ export const Outliner = forwardRef<HTMLDivElement, OutlinerProps>(
         doc?.addEventListener("pointercancel", lifted, true);
         doc?.addEventListener("pointerdown", lifted, true);
       }
-      setMenu({ id, ...point, items, first: by === "key" });
+      setMenu({ id, ...point, items, notes, first: by === "key" });
       setMenuOpen(true);
       return true;
     };
@@ -2234,6 +2243,7 @@ export const Outliner = forwardRef<HTMLDivElement, OutlinerProps>(
           onBulletPointerDown={canDrag && !isRoot ? handleBulletPointerDown : undefined}
           onMenu={blockMenu ? handleMenuKey : undefined}
           menuOpen={menuOpen && menu?.id === id}
+          marks={marks?.[id]}
           registerRow={registerRow}
           registerEditor={registerEditor}
         />
@@ -2369,6 +2379,7 @@ export const Outliner = forwardRef<HTMLDivElement, OutlinerProps>(
               at={menu}
               open={menuOpen}
               items={menu.items}
+              notes={menu.notes}
               focusFirst={menu.first}
               popupRef={menuPopupRef}
               finalFocus={menuFinalFocus}

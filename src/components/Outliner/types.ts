@@ -105,6 +105,21 @@ export interface OutlinerBlockType {
   };
 }
 
+/** The tones a mark may take: the library's four status colours. */
+export type OutlinerMarkTone = "primary" | "success" | "warning" | "danger";
+
+/** A mark on a block, from outside the outline: the finding of a check, a
+ *  search hit, a comment, a sync state, an answer of the application's engine. */
+export interface OutlinerMark {
+  /** What the mark says, in one short sentence. */
+  label: string;
+  /** The colour, where it means a status. Without one the mark is in ink. */
+  tone?: OutlinerMarkTone;
+  /** Who says it (`"schema"`, `"search"`, a rule's name): set before the label
+   *  in the block menu. */
+  source?: string;
+}
+
 /** One entry of the block menu. */
 export interface OutlinerMenuItem {
   /** A stable name, so that `blockMenuItems` can find, move or drop a default
@@ -131,6 +146,8 @@ export interface OutlinerMenuTarget {
   /** The blocks the items act on: the selected blocks when `block` is among
    *  them, else `block` alone. A block stands for its children. */
   blocks: Bullet[];
+  /** The marks on `block`, as `marks` gives them; empty without any. */
+  marks: readonly OutlinerMark[];
 }
 
 /** What is selected in the outline, as `apiRef.getSelection()` reports it. */
@@ -232,6 +249,13 @@ export interface OutlinerProps extends Omit<HTMLAttributes<HTMLDivElement>, "onC
    *  edited. `"auto"` (default) shows it on a device whose primary pointer is
    *  a finger, `true` on any device, `false` never. Never in read-only mode. */
   toolbar?: boolean | "auto";
+  /** Marks on blocks, by block id: a sign at the end of the row in the colour
+   *  of its strongest mark, with the marks' messages as its name and at the
+   *  head of the block menu. The row carries `data-mark` (the tone, or
+   *  `"note"` without one). The outline makes no marks of its own: they come
+   *  from the application. Keep the object, and the array of a block whose
+   *  marks did not change, stable: a row renders again when its array does. */
+  marks?: Readonly<Record<BulletId, readonly OutlinerMark[]>>;
   /** The block menu: a key at the end of each row, a right click on a block
    *  at rest, a long press with a finger, and Shift+F10 or the Menu key on the
    *  focused block. It copies a block's reference, id or link, edits,

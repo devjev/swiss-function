@@ -359,6 +359,78 @@
 
 /* Copy-block-reference button: hidden until row hover or focus.
    Click writes `((bullet-id))` to the clipboard. */
+/* What trails a row: the sign of its marks, then the menu key. */
+.trail {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* The sign of a block's marks: always shown, in the colour of the strongest
+   mark, or in ink when no mark has a tone. */
+.markSign {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--sf-unit) / 8);
+  padding: 0;
+  margin-inline-start: calc(var(--sf-unit) / 4);
+  block-size: var(--sf-leading-base);
+  background: transparent;
+  border: 0;
+  color: var(--sf-color-fg);
+  font: inherit;
+}
+button.markSign {
+  cursor: pointer;
+}
+.markSign[data-tone="primary"] {
+  color: var(--sf-color-primary);
+}
+.markSign[data-tone="success"] {
+  color: var(--sf-color-success);
+}
+.markSign[data-tone="warning"] {
+  color: var(--sf-color-warning);
+}
+.markSign[data-tone="danger"] {
+  color: var(--sf-color-danger);
+}
+.markCount {
+  font-family: var(--sf-font-mono);
+  font-size-adjust: var(--sf-font-mono-adjust);
+  font-size: var(--sf-font-size-sm);
+}
+
+/* The marks at the head of the block menu: a line each, the glyph in the
+   mark's colour and the text in ink. */
+.menuNotes {
+  display: grid;
+  gap: var(--sf-space-1);
+  padding: var(--sf-space-2) var(--sf-space-3);
+  font-size: var(--sf-font-size-sm);
+}
+.menuNote {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--sf-space-2);
+  align-items: start;
+}
+.menuNote > :first-child {
+  /* On the first line of a text that wraps. */
+  margin-block-start: 0.15em;
+}
+.menuNote[data-tone="primary"] > :first-child {
+  color: var(--sf-color-primary);
+}
+.menuNote[data-tone="success"] > :first-child {
+  color: var(--sf-color-success);
+}
+.menuNote[data-tone="warning"] > :first-child {
+  color: var(--sf-color-warning);
+}
+.menuNote[data-tone="danger"] > :first-child {
+  color: var(--sf-color-danger);
+}
+
 .menuKey {
   display: inline-flex;
   align-items: center;

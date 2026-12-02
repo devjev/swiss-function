@@ -8,7 +8,14 @@
 import { toMarkdownList } from "./clipboard";
 import { blockRefs } from "./markdown-extensions";
 import type { StructureMoves } from "./toolbar";
-import type { Bullet, BulletId, OutlinerMenuItem, OutlinerValue } from "./types";
+import type {
+  Bullet,
+  BulletId,
+  OutlinerMark,
+  OutlinerMarkTone,
+  OutlinerMenuItem,
+  OutlinerValue,
+} from "./types";
 import { plainLabel } from "./zoom";
 
 /** How many referring blocks the menu lists before it counts the rest. */
@@ -254,4 +261,21 @@ export function defaultMenuItems(facts: MenuFacts, run: MenuRun): OutlinerMenuIt
   }
 
   return items;
+}
+
+/** The tones from the one that most needs a look to the one that least does. */
+const TONE_ORDER: readonly OutlinerMarkTone[] = ["danger", "warning", "primary", "success"];
+
+/** The tone a block's sign takes: that of its strongest mark. Null when no
+ *  mark has a tone. */
+export function leadTone(marks: readonly OutlinerMark[]): OutlinerMarkTone | null {
+  for (const tone of TONE_ORDER) {
+    if (marks.some((mark) => mark.tone === tone)) return tone;
+  }
+  return null;
+}
+
+/** A mark as one line: its source, then what it says. */
+export function markText(mark: OutlinerMark): string {
+  return mark.source ? `${mark.source}: ${mark.label}` : mark.label;
 }

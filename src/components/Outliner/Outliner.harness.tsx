@@ -3,7 +3,13 @@ import { SfDndProvider } from "../../lib/dnd";
 import { Dialog } from "../Dialog";
 import { Outliner } from "./Outliner";
 import { flatVisible } from "./tree";
-import type { BulletId, OutlinerCompletionRequest, OutlinerHandle, OutlinerValue } from "./types";
+import type {
+  BulletId,
+  OutlinerCompletionRequest,
+  OutlinerHandle,
+  OutlinerMark,
+  OutlinerValue,
+} from "./types";
 
 interface HarnessProps {
   initial: OutlinerValue;
@@ -43,9 +49,20 @@ interface HarnessProps {
   menuItems?: "extra" | "none";
   /** Give each block the address `https://example.test/#<id>`. */
   withHref?: boolean;
+  /** Mark the blocks `a1` (a danger from "schema" and a primary one) and `b`
+   *  (one mark without a tone). */
+  withMarks?: boolean;
 }
 
 const PAGES = ["Project Alpha", "Project Beta", "Daily notes"];
+
+const MARKS: Record<string, OutlinerMark[]> = {
+  a1: [
+    { label: "The value is no number", tone: "danger", source: "schema" },
+    { label: "Found by the search", tone: "primary" },
+  ],
+  b: [{ label: "Saved a minute ago" }],
+};
 
 function complete({ trigger, query }: OutlinerCompletionRequest) {
   const q = query.toLowerCase();
@@ -90,6 +107,7 @@ export function OutlinerHarness({
   blockMenu,
   menuItems,
   withHref,
+  withMarks,
 }: HarnessProps) {
   const many = useMemo<OutlinerValue | null>(
     () =>
@@ -125,6 +143,7 @@ export function OutlinerHarness({
       virtualized={rows !== undefined}
       onUpload={withUpload ? (files) => files.map((file) => `upload:${file.name}`) : undefined}
       toolbar={toolbar}
+      marks={withMarks ? MARKS : undefined}
       blockMenu={blockMenu}
       blockMenuItems={
         menuItems === "none"
@@ -136,7 +155,12 @@ export function OutlinerHarness({
                   id: "explain",
                   label: "Explain",
                   separatorBefore: true,
-                  onSelect: () => setPicked(`explain:${target.blocks.map((b) => b.id).join(",")}`),
+                  onSelect: () =>
+                    setPicked(
+                      `explain:${target.blocks.map((b) => b.id).join(",")}${
+                        target.marks.length ? ` marks:${target.marks.length}` : ""
+                      }`,
+                    ),
                 },
               ]
             : undefined

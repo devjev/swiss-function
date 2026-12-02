@@ -3130,6 +3130,7 @@ block is a `treeitem` with `aria-level`, `aria-posinset` and `aria-setsize`.
 | `virtualized` | `boolean` | `false` | Render only the rows on screen. The outline then scrolls inside itself: give it, or its parent, a height. |
 | `frame` | `boolean` | `true` | The border, background and padding around the outline. |
 | `toolbar` | `boolean \| "auto"` | `"auto"` | The touch toolbar (below): the structure commands as keys above the on-screen keyboard while a block is edited. `"auto"` shows it where the primary pointer is a finger (`(pointer: coarse)`), `true` on any device, `false` never. Never in read-only mode. |
+| `marks` | `Record<string, OutlinerMark[]>` | n/a | Marks on blocks from outside, by block id (below). Keep the object, and the array of a block whose marks did not change, stable: a row renders again when its array does. |
 | `blockMenu` | `boolean` | `true` | The block menu (below): a key at the end of each row, a right click, a long press, and Shift+F10 or the Menu key. `false` takes the key and the menu away. |
 | `blockMenuItems` | `(target: OutlinerMenuTarget, defaults: OutlinerMenuItem[]) => OutlinerMenuItem[]` | n/a | The menu's items: return the list to show. `target` is `{ block, blocks }`: the block the menu was opened on, and the blocks the items act on. An empty list opens no menu. |
 | `blockHref` | `(id: string) => string` | n/a | The address of a block, for the menu's "Copy link". The outline knows no addresses; without it the item is absent. |
@@ -3275,6 +3276,31 @@ leads the group.
 ```
 
 The menu's code loads with its first opening.
+
+**Marks.** The application marks a block from outside: the finding of a check,
+a search hit, a comment, a sync state, an answer of its engine. The outline
+makes no marks of its own. An `OutlinerMark` is `{ label, tone?, source? }`:
+what it says in one short sentence, one of the four status tones (`primary`,
+`success`, `warning`, `danger`; without one the mark is in ink), and who says
+it. A marked row ends in a sign that is always shown: the glyph and the colour
+of the block's strongest mark (danger, then warning, primary, success), and the
+number of marks when there are several. The sign's name is every mark, one per
+line, the source before the label. A press on it opens the block menu, which
+reads the marks at its head (a group named "Marks") above the items;
+`blockMenuItems` receives them as `target.marks`, so an application can offer
+an item that acts on a mark. With `blockMenu={false}` the sign is an image with
+the same name. The row carries `data-mark`, the tone or `note` without one,
+for the application's own styles and for a `Minimap` beside the outline:
+
+```tsx
+const markers = useMinimapMarkers(outlineRef, [
+  { selector: "[data-mark]", tone: (el) => TONES[el.getAttribute("data-mark") ?? ""] },
+]);
+```
+
+The reading of the outline as rows (below) is one way to make marks: read the
+rows, run a check or a query over them, and give each finding to the block it
+is about.
 
 **History.** One undo stack for text and structure (200 steps). A step restores
 the tree and the caret or selection as they were; keystrokes in one block join

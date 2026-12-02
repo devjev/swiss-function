@@ -1922,3 +1922,81 @@ test.describe("the block menu", () => {
     });
   });
 });
+
+test.describe("marks", () => {
+  test("a marked block shows a sign in the tone of its strongest mark, with a count", async ({
+    mount,
+  }) => {
+    const component = await mount(<OutlinerHarness initial={TREE} withMarks />);
+    await expect(row(component, "a1")).toHaveAttribute("data-mark", "danger");
+    await expect(row(component, "b")).toHaveAttribute("data-mark", "note");
+    await expect(row(component, "a2")).not.toHaveAttribute("data-mark");
+    const marked = row(component, "a1").getByRole("button", { name: /The value is no number/ });
+    // Shown without a hover, and it names every mark.
+    await expect(marked).toBeVisible();
+    await expect(marked).toHaveAttribute("data-tone", "danger");
+    await expect(marked).toHaveAccessibleName(
+      /schema: The value is no number\s+Found by the search/,
+    );
+    await expect(marked).toHaveText("2");
+    // One mark has no count, and without a tone the sign is in ink.
+    const plain = row(component, "b").getByRole("button", { name: "Saved a minute ago" });
+    await expect(plain).toHaveText("");
+    await expect(plain).not.toHaveAttribute("data-tone");
+    // An unmarked row has no sign: the sign is the one control with a title.
+    await expect(row(component, "a2").locator("[title]")).toHaveCount(0);
+    await expect(row(component, "a1").locator("[title]")).toHaveCount(1);
+  });
+
+  test("the sign opens the block's menu, which reads the marks first", async ({ mount, page }) => {
+    const component = await mount(<OutlinerHarness initial={TREE} withMarks />);
+    await row(component, "a1")
+      .getByRole("button", { name: /The value is no number/ })
+      .click();
+    const notes = page.getByRole("group", { name: "Marks" });
+    await expect(notes).toContainText("schema: The value is no number");
+    await expect(notes).toContainText("Found by the search");
+    await expect(page.getByRole("menuitem", { name: "Copy block reference" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    // A block without marks has none in its menu.
+    await row(component, "a2").click({ button: "right" });
+    await expect(page.getByRole("menu")).toBeVisible();
+    await expect(page.getByRole("group", { name: "Marks" })).toHaveCount(0);
+  });
+
+  test("the application's items are given the block's marks", async ({ mount, page }) => {
+    const component = await mount(<OutlinerHarness initial={TREE} withMarks menuItems="extra" />);
+    await row(component, "a1").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Explain" }).click();
+    await expect(component.getByTestId("picked")).toHaveText("explain:a1 marks:2");
+  });
+
+  test("without the block menu the sign is an image with the marks as its name", async ({
+    mount,
+  }) => {
+    const component = await mount(<OutlinerHarness initial={TREE} withMarks blockMenu={false} />);
+    await expect(
+      row(component, "b").getByRole("img", { name: "Saved a minute ago" }),
+    ).toBeVisible();
+    await expect(row(component, "b").getByRole("button", { name: "Block menu" })).toHaveCount(0);
+  });
+
+  test("the sign and the key stay on the row's line, the sign before the key", async ({
+    mount,
+  }) => {
+    const component = await mount(<OutlinerHarness initial={TREE} withMarks width={360} />);
+    await row(component, "a1").hover();
+    const rowBox = await row(component, "a1").boundingBox();
+    const signBox = await row(component, "a1")
+      .getByRole("button", { name: /The value is no number/ })
+      .boundingBox();
+    const keyBox = await row(component, "a1")
+      .getByRole("button", { name: "Block menu" })
+      .boundingBox();
+    if (!rowBox || !signBox || !keyBox) throw new Error("the row is not laid out");
+    expect(signBox.y).toBeGreaterThanOrEqual(rowBox.y - 0.5);
+    expect(keyBox.y + keyBox.height).toBeLessThanOrEqual(rowBox.y + rowBox.height + 0.5);
+    expect(signBox.x + signBox.width).toBeLessThanOrEqual(keyBox.x + 0.5);
+    expect(keyBox.x + keyBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width + 0.5);
+  });
+});

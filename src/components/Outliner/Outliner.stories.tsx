@@ -3,11 +3,13 @@ import type { ReactNode } from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Button } from "../Button";
 import { Kbd } from "../Kbd";
+import { readOutline } from "../OutlinerSchema";
 import { Outliner } from "./Outliner";
 import type {
   OutlinerCompletion,
   OutlinerCompletionRequest,
   OutlinerHandle,
+  OutlinerMark,
   OutlinerMenuItem,
   OutlinerMenuTarget,
   OutlinerValue,
@@ -559,6 +561,77 @@ export const BlockMenu: Story = () => {
         aria-label="Customers"
       />
       <p style={{ margin: "var(--sf-unit) 0 0" }}>The application's item chose: {chosen}</p>
+    </div>
+  );
+};
+
+const MARKS_SAMPLE: OutlinerValue = [
+  {
+    id: "acme",
+    content: "Acme GmbH #customer",
+    children: [
+      { id: "acme-country", content: "country:: [[Switzerland]]" },
+      { id: "acme-revenue", content: "revenue:: 1'200'000" },
+    ],
+  },
+  {
+    id: "borel",
+    content: "Borel SA #customer",
+    children: [{ id: "borel-revenue", content: "revenue:: about 400k" }],
+  },
+  { id: "cato", content: "Cato AG #customer" },
+  { id: "visit", content: "[ ] Visit ((acme)) in January" },
+];
+
+/** A check of the application's own, over the outline read as rows: every
+ *  customer has a revenue, and a revenue is a number. */
+function checkCustomers(tree: OutlinerValue): Record<string, OutlinerMark[]> {
+  const rows = readOutline(tree);
+  const marks: Record<string, OutlinerMark[]> = {};
+  const add = (id: string, mark: OutlinerMark) => {
+    marks[id] = [...(marks[id] ?? []), mark];
+  };
+  const revenues = rows.properties.filter((p) => p.key === "revenue");
+  for (const revenue of revenues) {
+    if (revenue.number === null) {
+      add(revenue.id, {
+        label: `"${revenue.value}" is no number`,
+        tone: "danger",
+        source: "revenue",
+      });
+      add(revenue.block, { label: "The revenue is not read", tone: "warning", source: "customer" });
+    }
+  }
+  for (const link of rows.links) {
+    if (link.kind !== "tag" || link.target !== "customer") continue;
+    if (!revenues.some((p) => p.block === link.block)) {
+      add(link.block, { label: "A customer has a revenue", tone: "warning", source: "customer" });
+    }
+    add(link.block, { label: "Synced with the register", tone: "success" });
+  }
+  return marks;
+}
+
+export const Marks: Story = () => {
+  const [value, setValue] = useState<OutlinerValue>(MARKS_SAMPLE);
+  const marks = useMemo(() => checkCustomers(value), [value]);
+  const resolveBlockRef = useCallback((id: string) => findContent(value, id), [value]);
+  return (
+    <div style={frame}>
+      <Note>
+        The application marks blocks from outside: here a check over the outline read as rows
+        (readOutline) says that every customer has a revenue and that a revenue is a number. A sign
+        at the end of the row takes the colour of the block's strongest mark, and the block's menu
+        reads the marks first. Correct "about 400k" to a number, or give Cato AG a revenue, and the
+        marks go.
+      </Note>
+      <Outliner
+        value={value}
+        onChange={setValue}
+        marks={marks}
+        resolveBlockRef={resolveBlockRef}
+        aria-label="Customers"
+      />
     </div>
   );
 };

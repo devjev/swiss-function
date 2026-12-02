@@ -3,9 +3,11 @@ import {
   defaultMenuItems,
   deleteLabel,
   findReferences,
+  leadTone,
   MAX_REFERENCES,
   type MenuFacts,
   type MenuRun,
+  markText,
   subtreeIds,
 } from "./menu";
 import { duplicateSubtree } from "./tree";
@@ -278,5 +280,35 @@ describe("duplicateSubtree", () => {
 
   it("gives null for an id that is not in the tree", () => {
     expect(duplicateSubtree(tree, "nope", () => "x")).toBeNull();
+  });
+});
+
+describe("marks", () => {
+  it("a sign takes the tone of its strongest mark", () => {
+    expect(
+      leadTone([
+        { label: "a", tone: "success" },
+        { label: "b", tone: "warning" },
+      ]),
+    ).toBe("warning");
+    expect(
+      leadTone([
+        { label: "a", tone: "primary" },
+        { label: "b", tone: "danger" },
+      ]),
+    ).toBe("danger");
+    expect(leadTone([{ label: "a" }, { label: "b", tone: "success" }])).toBe("success");
+  });
+
+  it("has no tone when no mark has one", () => {
+    expect(leadTone([{ label: "a" }])).toBeNull();
+    expect(leadTone([])).toBeNull();
+  });
+
+  it("reads as its source and what it says", () => {
+    expect(markText({ label: "The value is no number", source: "schema" })).toBe(
+      "schema: The value is no number",
+    );
+    expect(markText({ label: "Saved" })).toBe("Saved");
   });
 });

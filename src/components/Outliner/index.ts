@@ -11,6 +11,8 @@ export type {
   OutlinerCompletionRequest,
   OutlinerCompletionTrigger,
   OutlinerHandle,
+  OutlinerMark,
+  OutlinerMarkTone,
   OutlinerMenuItem,
   OutlinerMenuTarget,
   OutlinerProps,

@@ -13,14 +13,15 @@ import { hitArea } from "../../lib/hitArea";
 import { Glyph } from "../../lib/icons";
 import { TreeChevron } from "../../lib/TreeChevron";
 import { Checkbox } from "../Checkbox";
-import { MoreHorizontal, X } from "../Icon";
+import { CircleCheck, CircleX, Info, MoreHorizontal, Warning, X } from "../Icon";
 import { BulletContent } from "./BulletContent";
 import { CALLOUT_LABEL, matchBlockType, parseBlock, taskProgress } from "./blocks";
 import { RowContext } from "./context";
+import { leadTone, markText } from "./menu";
 import styles from "./Outliner.module.css";
 import { OutlinerCustom, OutlinerEmbed, OutlinerImage, OutlinerTable } from "./OutlinerWidgets";
 import { sourceOffsetAtPoint } from "./sourceOffset";
-import type { Bullet, BulletId, OutlinerBlockType } from "./types";
+import type { Bullet, BulletId, OutlinerBlockType, OutlinerMark } from "./types";
 
 // The board brings dnd-kit, so it loads with the first `{{kanban}}` block.
 const OutlinerKanban = lazy(() => import("./OutlinerKanban"));
@@ -94,6 +95,8 @@ export interface OutlinerBulletProps {
   onMenu?: (id: BulletId, key: HTMLElement) => void;
   /** The block menu is open for this row. */
   menuOpen?: boolean;
+  /** The marks on this block. */
+  marks?: readonly OutlinerMark[];
   registerRow: (id: BulletId, element: HTMLDivElement | null) => void;
   registerEditor: (id: BulletId, element: HTMLTextAreaElement | null) => void;
 }
@@ -142,6 +145,7 @@ export const OutlinerBullet = memo(function OutlinerBullet(props: OutlinerBullet
     onBulletPointerDown,
     onMenu,
     menuOpen,
+    marks,
     registerRow,
     registerEditor,
   } = props;
@@ -235,6 +239,26 @@ export const OutlinerBullet = memo(function OutlinerBullet(props: OutlinerBullet
 
   // An ordered block's number stands where the bullet does. The title has no
   // bullet, so its number leads the text.
+  // The sign of the block's marks: the glyph and the colour of the strongest
+  // one, and how many there are when there are several.
+  const marked = marks !== undefined && marks.length > 0;
+  const tone = marked ? leadTone(marks) : null;
+  const markName = marked ? marks.map(markText).join("\n") : undefined;
+  const MarkGlyph =
+    tone === "danger"
+      ? CircleX
+      : tone === "warning"
+        ? Warning
+        : tone === "success"
+          ? CircleCheck
+          : Info;
+  const sign = marked && (
+    <>
+      <MarkGlyph size="0.95em" />
+      {marks.length > 1 && <span className={styles.markCount}>{marks.length}</span>}
+    </>
+  );
+
   const numbered = info.ordered && !isTitle;
   const number = ordinal ?? 1;
   // Narrower numbers of a run are set flush right: the style sheet puts
@@ -271,6 +295,7 @@ export const OutlinerBullet = memo(function OutlinerBullet(props: OutlinerBullet
       data-title={isTitle || undefined}
       data-dragging={isDragging || undefined}
       data-menu={menuOpen || undefined}
+      data-mark={marked ? (tone ?? "note") : undefined}
       data-virtual={top !== undefined || undefined}
       data-index={virtualIndex}
       data-bullet-id={bullet.id}
@@ -395,25 +420,59 @@ export const OutlinerBullet = memo(function OutlinerBullet(props: OutlinerBullet
           </>
         )}
       </div>
-      {onMenu && (
-        <button
-          type="button"
-          className={`${styles.menuKey} ${hitArea.tight}`}
-          data-menu-key=""
-          // A pointer affordance: the outline is one tab stop, and the menu
-          // opens from the row with Shift+F10 or the Menu key.
-          tabIndex={-1}
-          aria-label="Block menu"
-          aria-haspopup="menu"
-          aria-expanded={menuOpen || undefined}
-          onClick={(e) => {
-            e.stopPropagation();
-            onMenu(bullet.id, e.currentTarget);
-          }}
-          onMouseDown={keepFocus}
-        >
-          <Glyph slot="moreHorizontal" fallback={MoreHorizontal} size="0.85em" />
-        </button>
+      {(marked || onMenu) && (
+        <span className={styles.trail}>
+          {marked &&
+            (onMenu ? (
+              <button
+                type="button"
+                className={`${styles.markSign} ${hitArea.tight}`}
+                data-tone={tone ?? undefined}
+                // A pointer affordance, like the key beside it: the marks are
+                // read at the head of the block's menu.
+                tabIndex={-1}
+                aria-label={markName}
+                title={markName}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onMenu(bullet.id, e.currentTarget);
+                }}
+                onMouseDown={keepFocus}
+              >
+                {sign}
+              </button>
+            ) : (
+              <span
+                className={styles.markSign}
+                data-tone={tone ?? undefined}
+                role="img"
+                aria-label={markName}
+                title={markName}
+              >
+                {sign}
+              </span>
+            ))}
+          {onMenu && (
+            <button
+              type="button"
+              className={`${styles.menuKey} ${hitArea.tight}`}
+              data-menu-key=""
+              // A pointer affordance: the outline is one tab stop, and the menu
+              // opens from the row with Shift+F10 or the Menu key.
+              tabIndex={-1}
+              aria-label="Block menu"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen || undefined}
+              onClick={(e) => {
+                e.stopPropagation();
+                onMenu(bullet.id, e.currentTarget);
+              }}
+              onMouseDown={keepFocus}
+            >
+              <Glyph slot="moreHorizontal" fallback={MoreHorizontal} size="0.85em" />
+            </button>
+          )}
+        </span>
       )}
     </div>
   );
