@@ -556,6 +556,7 @@
   "outliner--wiki-links",
   "outliner--zoomed",
   "outliner-blocks--registered-types",
+  "outliner-schema--checked",
   "pane--basic",
   "pane--nested",
   "pane--no-header",

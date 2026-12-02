@@ -71,10 +71,19 @@ describe("readValue", () => {
     expect(readValue("[[Ada]]").number).toBeNull();
   });
 
+  it("reads a truth value from yes, no, true and false, in any case", () => {
+    expect(readValue("yes").flag).toBe(true);
+    expect(readValue("True").flag).toBe(true);
+    expect(readValue("no").flag).toBe(false);
+    expect(readValue("FALSE").flag).toBe(false);
+    expect(readValue("maybe").flag).toBeNull();
+    expect(readValue("1").flag).toBeNull();
+  });
+
   it("fills one type at most", () => {
-    for (const text of ["12", "@2019-03-01", "[[x]]", "plain"]) {
+    for (const text of ["12", "@2019-03-01", "[[x]]", "yes", "plain"]) {
       const typed = readValue(text);
-      const set = [typed.number, typed.day, typed.target].filter((v) => v !== null);
+      const set = [typed.number, typed.day, typed.flag, typed.target].filter((v) => v !== null);
       expect(set.length, text).toBeLessThanOrEqual(1);
     }
   });
@@ -121,6 +130,7 @@ describe("readOutline", () => {
         value: "[[Switzerland]]",
         number: null,
         day: null,
+        flag: null,
         target: "Switzerland",
         targetKind: "page",
       },
@@ -131,6 +141,7 @@ describe("readOutline", () => {
         value: "1'200'000",
         number: 1200000,
         day: null,
+        flag: null,
         target: null,
         targetKind: null,
       },
@@ -141,6 +152,7 @@ describe("readOutline", () => {
         value: "@2019-03-01",
         number: null,
         day: "2019-03-01",
+        flag: null,
         target: null,
         targetKind: null,
       },
@@ -151,6 +163,7 @@ describe("readOutline", () => {
         value: "[[Ada]], [[Ben]]",
         number: null,
         day: null,
+        flag: null,
         target: null,
         targetKind: null,
       },

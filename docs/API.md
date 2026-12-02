@@ -3569,7 +3569,7 @@ no React, no database, no engine. The reading follows five conventions:
 | `blocks` | `id`, `text`, `kind` | Every block: its markdown as written, and its kind as the outline reads it (`text`, `heading`, `quote`, `callout`, `divider`, `code`, `property`, `image`, `table`, `kanban`, `embed`). | `id` |
 | `roots` | `block`, `place` | A block at the top level and its place there, from 1. | `block` |
 | `children` | `parent`, `child`, `place` | A block under another and its place among the siblings, from 1. | `child` |
-| `properties` | `id`, `block`, `key`, `value`, `number`, `day`, `target`, `targetKind` | A `key:: value` block: `block` is the parent it describes, `id` the property block itself. | `id` |
+| `properties` | `id`, `block`, `key`, `value`, `number`, `day`, `flag`, `target`, `targetKind` | A `key:: value` block: `block` is the parent it describes, `id` the property block itself. | `id` |
 | `links` | `block`, `target`, `kind` | A reference in a block's text, once per block: `kind` is `block` (`((id))`), `embed` (`{{embed ((id))}}`), `page` (`[[Name]]`) or `tag` (`#name`, `#[[Two Words]]`); `target` is the id or the name. | all three |
 | `tasks` | `block`, `state` | A task: `todo`, `doing`, `done` or `cancelled`. | `block` |
 | `dates` | `block`, `day` | A `@2026-11-25` in a block's text, once per block, ISO 8601; only a day of the calendar. | both |
@@ -3587,6 +3587,7 @@ columns stay null, so a consumer that wants the numbers takes the rows whose
 | --- | --- | --- |
 | `number` | Digits with a period for the decimals, grouped by apostrophes or not: what `formatNumber` writes. A comma is no separator. | `12`, `-3.5`, `1'200'000` |
 | `day` | A day of the calendar, with or without the `@`. | `@2019-03-01`, `2024-02-29` |
+| `flag` | A truth value, in any case. | `yes`, `true`, `no`, `false` |
 | `target`, `targetKind` | One reference as the whole value: a block's id, or the name of a page or a tag. | `((b4))`, `[[Switzerland]]`, `#customer` |
 
 The whole value must be of the type: `12 kg` is no number, and two references
@@ -3613,6 +3614,70 @@ function onChange(next: OutlinerValue) {
   if (!changes.empty) writeChanges(changes, OUTLINE_KEYS); // deletes, then inserts
   stored = next;
 }
+```
+
+**A schema, and its checks.** A tag makes a block a record, and a schema says
+which fields the records of a tag have. It is plain data:
+
+```ts
+const schema: OutlineSchema = {
+  tags: {
+    customer: {
+      fields: [
+        { key: "revenue", type: "number", required: true },
+        { key: "country", type: "reference", tag: "country" },
+        { key: "tier", type: "choice", options: ["a", "b", "c"] },
+      ],
+    },
+  },
+};
+```
+
+A field's `type` is `text`, `number`, `date`, `boolean`, `choice` (with
+`options`) or `reference` (with the `tag` of the record it names); `required`
+marks a record without the field, and `many` admits several values, one
+property child each.
+
+`readSchema(tree)` reads a schema written in the outline itself: a block tagged
+`#schema` whose text names a tag, with a property child for each field. The
+value is the type, then what the type takes, then the words `required` and
+`many` (`readField(key, value)` reads one):
+
+```
+- customer #schema
+  - revenue:: number required
+  - country:: reference country
+  - tier:: choice a, b, c
+  - contacts:: reference person many
+```
+
+The author then curates the schema in the same tool as the records, it travels
+with the document, and it is in the rows like every block, so a query engine
+can state checks of its own over it.
+
+`checkOutline(tree, schema?, options?)` gives the marks of a schema by block
+id, ready for the Outliner's `marks`. Without `schema` it uses the one written
+in the outline. A schema advises: a block that breaks it still exists and gets
+a mark, and a property that the schema does not name gets none.
+
+| Finding | On | Tone |
+| --- | --- | --- |
+| A required field is missing or empty. | the record | `warning` |
+| A value is not of its field's type, or a choice is outside its options. | the property | `danger` |
+| A second value of a field without `many`. | the property | `warning` |
+| A reference to a block of the outline whose tag is another than the field names. A page's tag the outline cannot know. | the property | `danger` |
+| A `((id))` whose block is not in the tree, as a merge or a delete leaves behind. `{ references: false }` turns it off, where `resolveBlockRef` finds blocks of other outlines. | the block that holds it | `warning` |
+| Under a schema block, a field whose first word is no type. | the property | `danger` |
+
+A mark's `source` is the tag (or `reference`, or `schema`). `keepMarks(previous,
+next)` gives `next` with the array of every block whose marks did not change
+taken from `previous`, and `previous` itself when nothing changed, so a check on
+every change leaves the rows it does not touch at rest:
+
+```tsx
+const marks = useRef<Record<string, OutlinerMark[]>>({});
+marks.current = keepMarks(marks.current, checkOutline(tree));
+return <Outliner value={tree} onChange={setTree} marks={marks.current} />;
 ```
 
 A reference inside a code span or a fenced block is code and is no link, here

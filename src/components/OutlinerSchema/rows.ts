@@ -7,7 +7,7 @@
  * changed between two trees. It knows no database and no engine.
  *
  * No column is ever null, except the typed columns of a property (`number`,
- * `day`, `target`, `targetKind`), which are null where the value is not of
+ * `day`, `flag`, `target`, `targetKind`), which are null where the value is not of
  * that type: a consumer that wants the numbers takes the rows whose `number`
  * is set. What a block may lack has a table of its own (a root block has no
  * row in `children`, a block that is no task none in `tasks`).
@@ -55,6 +55,9 @@ export interface PropertyRow {
   number: number | null;
   /** The value as a day (`@2026-11-25` or `2026-11-25`), ISO 8601, else null. */
   day: string | null;
+  /** The value as a truth value (`yes` and `true`, `no` and `false`, in any
+   *  case), else null. */
+  flag: boolean | null;
   /** The value as one reference: a block's id (`((id))`), or the name of a
    *  page (`[[Name]]`) or of a tag (`#name`); else null. */
   target: string | null;
@@ -138,18 +141,24 @@ function isDay(year: number, month: number, day: number): boolean {
 export interface TypedValue {
   number: number | null;
   day: string | null;
+  flag: boolean | null;
   target: string | null;
   targetKind: TargetKind | null;
 }
 
-/** A property's value read once into each type it fits: a number, a day, or
- *  one reference. The whole value must be of the type: `12 kg` is no number,
+/** A property's value read once into the type it fits: a number, a day, a
+ *  truth value, or one reference. The whole value must be of the type: `12 kg` is no number,
  *  and two references are no target (they are in the links of the property
  *  block). */
 export function readValue(value: string): TypedValue {
   const text = value.trim();
-  const out: TypedValue = { number: null, day: null, target: null, targetKind: null };
+  const out: TypedValue = { number: null, day: null, flag: null, target: null, targetKind: null };
   if (text === "") return out;
+  const word = text.toLowerCase();
+  if (word === "yes" || word === "true" || word === "no" || word === "false") {
+    out.flag = word === "yes" || word === "true";
+    return out;
+  }
   if (NUMBER.test(text)) {
     const number = Number(text.replace(/['’]/g, ""));
     if (Number.isFinite(number)) out.number = number;
