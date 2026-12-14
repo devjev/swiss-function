@@ -6,6 +6,12 @@ project predates the changeset flow. From **v1.16.0** on, entries are generated
 from the changesets in [`.changes/`](.changes/README.md) by `just release`. The
 parenthesised tag on each heading is the semver bump.
 
+## v4.6.1 — 2026-12-14
+
+### Patch
+
+- WindowArray: the drag ghost now stays under the pointer. It used to start at the window's left edge, so a window taken by the right end of its title bar dragged a ghost far to the left of the pointer.
+
 ## v4.6.0 — 2026-12-14
 
 ### Minor
