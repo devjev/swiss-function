@@ -6,6 +6,14 @@ project predates the changeset flow. From **v1.16.0** on, entries are generated
 from the changesets in [`.changes/`](.changes/README.md) by `just release`. The
 parenthesised tag on each heading is the semver bump.
 
+## v4.6.0 — 2026-12-14
+
+### Minor
+
+- ButtonGroup: add elevation prop (0..5) for the cast underneath joined buttons
+- Chat & ChatDrawer: use full-strength ink for tool calls, add one-line tool collapse (compactTools), lazy DataTable rendering (table='data-table'), and native follow-up prompt queuing (queueable/queue)
+- WindowArray: deprecate split view, add vertical window resizing, viewport-proportioned layout modes (single/halves/thirds/primary/focus/fit), and click/arrow reveal for partially hidden windows
+
 ## v4.5.0 — 2026-12-02
 
 ### Minor
