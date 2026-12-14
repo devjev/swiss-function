@@ -4929,7 +4929,7 @@ A window in a band is never narrower than `windowMinWidth` (240px by default). A
 
 Wheel scrolling is native: a plain wheel scrolls the window body under the pointer, and **Shift+wheel** scrolls the strip sideways (the browser's standard horizontal-scroll gesture). In the vertical orientation a plain wheel scrolls the strip top-to-bottom. Keyboard navigation, the paddle `controls`, and drag still scroll the strip.
 
-With `splittable`, every window's chrome gains a split button (a two-panes icon; needs at least two windows): clicking it opens a small dialog that preselects the clicked window as half 1 and asks which window fills half 2, and on confirm the two fill the container as halves along the layout axis (left/right on the horizontal strip, top/bottom when vertical), meeting flush at a hairline divider. Inside a half the maximize button is hidden and the pressed split button exits; Escape exits too, and so does removing either member window. Split and fullscreen are mutually exclusive: when both are set, fullscreen wins, and entering one exits the other.
+**Deprecated (obsolete):** With `splittable`, every window's chrome gains a split button (a two-panes icon; needs at least two windows): clicking it opens a small dialog that preselects the clicked window as half 1 and asks which window fills half 2, and on confirm the two fill the container as halves along the layout axis (left/right on the horizontal strip, top/bottom when vertical), meeting flush at a hairline divider. Inside a half the maximize button is hidden and the pressed split button exits; Escape exits too, and so does removing either member window. Split and fullscreen are mutually exclusive: when both are set, fullscreen wins, and entering one exits the other. Split view is obsolete and will be removed in a future release.
 
 With `popOutable`, every window's chrome gains a pop-out button (external-window icon): clicking it opens the whole window (title bar, any custom `actions`, and body) alone in a separate browser window (a `PopOut` popup placed roughly over the window's on-screen spot), and the window **leaves the strip entirely** so the remaining windows in its column fill the freed space (no placeholder is kept). Inside the popup the split and fullscreen buttons drop out (they have no meaning in a lone window); the pop-out button stays as the pressed "bring back" toggle, and any custom actions and the ✕ close travel along. Closing the popup, pressing Escape inside it, or the pressed pop-out button returns the window to its place in the strip; the ✕ closes it as usual. Several windows can be popped at once (one per monitor). Pop-out is mutually exclusive with fullscreen/split per window and wins over both; a popped window is excluded from the split picker and from keyboard/roving focus in the strip. The content subtree remounts on each transition (see PopOut).
 
@@ -4939,8 +4939,8 @@ With `popOutable`, every window's chrome gains a pop-out button (external-window
 | --- | --- | --- | --- |
 | `activeId` / `defaultActiveId` / `onActiveChange` | `string \| null` | `null` | Active window (primary border, the roving Tab stop). |
 | `fullscreenId` / `defaultFullscreenId` / `onFullscreenChange` | `string \| null` | `null` | At most one window covers the WindowArray container (not the browser viewport). Escape exits. |
-| `splittable` | `boolean` | `false` | Adds the split button (two-panes icon) to every window's chrome (with at least two windows). |
-| `splitIds` / `defaultSplitIds` / `onSplitChange` | `[string, string] \| null` | `null` | Split pair in order `[half 1, half 2]`: the two windows fill the container as halves along the layout axis. Escape exits. Mutually exclusive with fullscreen; when both are set, fullscreen wins. |
+| `splittable` | `boolean` | `false` | **Deprecated.** Obsolete; will be removed in a future release. Adds the split button (two-panes icon) to every window's chrome (with at least two windows). |
+| `splitIds` / `defaultSplitIds` / `onSplitChange` | `[string, string] \| null` | `null` | **Deprecated.** Obsolete; will be removed in a future release. Split pair in order `[half 1, half 2]`: the two windows fill the container as halves along the layout axis. Escape exits. Mutually exclusive with fullscreen; when both are set, fullscreen wins. |
 | `popOutable` | `boolean` | `false` | Adds the pop-out button (external-window icon) to every window's chrome: the content opens alone in a separate browser window and the strip keeps a placeholder. Toggle from the button (a user gesture), or popup blockers refuse the window. |
 | `surface` | `"flat" \| "dish" \| "dome" \| "concave"` | `"flat"` | The face of every window's title bar (`lib/surface`): the bar is a raised key with the shared edge bands, and it sits down in a groove while its handle is held. |
 | `curve` | `number` | `1` | Amplitude of the title bars' face ramp as a multiple of `--sf-curve` (0 flattens). |
@@ -4957,13 +4957,15 @@ With `popOutable`, every window's chrome gains a pop-out button (external-window
 | `orientation` | `"auto" \| "horizontal" \| "vertical"` | `"auto"` | Layout axis. `"auto"` watches the container's width and goes vertical below `verticalBelow`; the explicit values force a mode. |
 | `verticalBelow` | `number` | `480` | Container width (px) below which `"auto"` transposes to the vertical strip. |
 | `windowMinWidth` | `number` | `240` | Narrowest a window gets (px) beside its neighbours in a band of the vertical orientation. A band holds `max(1, floor(available / (windowMinWidth + gap)))` windows per line, `available` being the strip's inner width, and wraps the rest onto further lines of the same band. No effect on the horizontal strip. |
+| `windowMinHeight` | `number` | `80` | Minimum height (px) of a stacked window when resizing vertically inside a column. |
 
 | Prop (Column) | Type | Default | Notes |
 | --- | --- | --- | --- |
 | `id` | `string` | n/a | Stable identity for move targets and width callbacks. |
 | `width` / `defaultWidth` / `onWidthChange` | `number` | n/a / `480` | The column's size in px along the scroll axis: its width, or its band height in the vertical orientation (one state for both). Controlled or uncontrolled; the callback fires when a resize settles (drag end, key press, double-click reset, which restores `defaultWidth`). |
 | `minWidth` | `number` | root's `columnMinWidth` | |
-| `resizable` | `boolean` | `true` | `false` removes the column's trailing resize gutter. |
+| `rowSizes` / `defaultRowSizes` / `onRowSizesChange` | `number[]` | equal shares | Relative vertical sizes (weights/fractions) of stacked windows inside the column (or side-by-side windows on a line when vertical). Controlled or uncontrolled; `onRowSizesChange` fires with normalized fractions summing to 1 when a resize settles (drag end, key press, or double-click reset). |
+| `resizable` | `boolean` | `true` | `false` removes the column's trailing resize gutter and its internal window dividers. |
 
 | Prop (Window) | Type | Default | Notes |
 | --- | --- | --- | --- |

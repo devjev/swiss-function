@@ -6,13 +6,16 @@ import {
   bandTracks,
   clampWidth,
   collectElements,
+  crossTracks,
   duplicateIds,
   edgeWindow,
   findWindow,
   lineSlot,
   moveByKey,
   neighbor,
+  normalizeRowSizes,
   projectMove,
+  resizeRowPair,
   rowTrack,
   slotsEqual,
   subrowCount,
@@ -663,5 +666,71 @@ describe("wrapped bands on the subrow grid", () => {
     expect(lines.flat()).toEqual(counts);
     expect(subrowCount(lines.flat())).toBe(subrowCount(counts));
     expect(bandTracks(lines.map((l) => l.length))).toEqual(bandTracks([1, 1, 1]));
+  });
+});
+
+describe("normalizeRowSizes", () => {
+  it("splits equally when weights are omitted or invalid", () => {
+    expect(normalizeRowSizes(0)).toEqual([]);
+    expect(normalizeRowSizes(2)).toEqual([0.5, 0.5]);
+    expect(normalizeRowSizes(3, [0, -2, Number.NaN])).toEqual([1 / 3, 1 / 3, 1 / 3]);
+  });
+
+  it("normalizes positive weights to sum to 1", () => {
+    expect(normalizeRowSizes(3, [1, 2, 1])).toEqual([0.25, 0.5, 0.25]);
+  });
+});
+
+describe("resizeRowPair", () => {
+  it("adjusts only the adjacent pair and preserves their combined share", () => {
+    const next = resizeRowPair([0.5, 0.5], 0, 0.15, 0.2);
+    expect(next[0]).toBeCloseTo(0.65);
+    expect(next[1]).toBeCloseTo(0.35);
+  });
+
+  it("clamps both sides to the minimum fraction (or half the pair)", () => {
+    const clamped = resizeRowPair([0.5, 0.5], 0, 0.9, 0.2);
+    expect(clamped[0]).toBeCloseTo(0.8);
+    expect(clamped[1]).toBeCloseTo(0.2);
+
+    const tinyPair = resizeRowPair([0.1, 0.1, 0.8], 0, 0.5, 0.2);
+    expect(tinyPair[0]).toBeCloseTo(0.1);
+    expect(tinyPair[1]).toBeCloseTo(0.1);
+    expect(tinyPair[2]).toBeCloseTo(0.8);
+  });
+});
+
+describe("crossTracks", () => {
+  it("merges per-column breakpoints into one minimal set of grid tracks", () => {
+    // Col 1: [0.3, 0.7], Col 2: [1], Col 3: [0.5, 0.5]
+    // Breakpoints: [0, 0.3, 0.5, 1] -> weights [0.3, 0.2, 0.5]
+    const out = crossTracks([[0.3, 0.7], [1], [0.5, 0.5]]);
+    expect(out.weights.length).toBe(3);
+    expect(out.weights[0]).toBeCloseTo(0.3);
+    expect(out.weights[1]).toBeCloseTo(0.2);
+    expect(out.weights[2]).toBeCloseTo(0.5);
+    expect(out.spans).toEqual([
+      [
+        { start: 1, span: 1 },
+        { start: 2, span: 2 },
+      ],
+      [{ start: 1, span: 3 }],
+      [
+        { start: 1, span: 2 },
+        { start: 3, span: 1 },
+      ],
+    ]);
+  });
+
+  it("deduplicates matching breakpoints within epsilon", () => {
+    const out = crossTracks([
+      [1 / 3, 1 / 3, 1 / 3],
+      [1 / 3, 2 / 3],
+    ]);
+    expect(out.weights.length).toBe(3);
+    expect(out.spans[1]).toEqual([
+      { start: 1, span: 1 },
+      { start: 2, span: 2 },
+    ]);
   });
 });

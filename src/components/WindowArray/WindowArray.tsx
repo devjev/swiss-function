@@ -52,15 +52,15 @@ import {
   bandTracks,
   clampWidth,
   collectElements,
+  crossTracks,
   edgeWindow,
   findWindow,
-  lineSlot,
   moveByKey,
   neighbor,
+  normalizeRowSizes,
   projectMove,
-  rowTrack,
+  resizeRowPair,
   slotsEqual,
-  subrowCount,
   successor,
   transposeDir,
   windowsPerLine,
@@ -81,6 +81,8 @@ const dragKey = {
 export type { WindowMove } from "./layout";
 
 const DEFAULT_COLUMN_WIDTH = 480;
+/** Default minimum height (px) of a stacked window when resizing vertically. */
+const DEFAULT_WINDOW_MIN_HEIGHT = 80;
 /** Default `verticalBelow` breakpoint: narrower than one default column and
  *  the horizontal strip has no room to breathe. */
 const DEFAULT_VERTICAL_BELOW = 480;
@@ -89,6 +91,8 @@ const DEFAULT_VERTICAL_BELOW = 480;
 const SQUEEZE_MAX = 8;
 /** Distance (px) from an inline edge within which its paddle fades in. */
 const PADDLE_PROXIMITY = 80;
+
+let warnedSplitDeprecated = false;
 
 function toUnit(value: number | string): string {
   return typeof value === "number" ? `calc(var(--sf-unit) * ${value})` : value;
@@ -113,7 +117,15 @@ export interface WindowArrayColumnProps extends HTMLAttributes<HTMLDivElement> {
   onWidthChange?: (width: number) => void;
   /** Min width in px; falls back to the root's `columnMinWidth`. */
   minWidth?: number;
-  /** Allow dragging the column's trailing gutter to resize. Default `true`. */
+  /** Controlled relative sizes (weights/fractions) for the column's windows. */
+  rowSizes?: number[];
+  /** Initial relative sizes for the column's windows when uncontrolled. */
+  defaultRowSizes?: number[];
+  /** Fired with normalized fractions (summing to 1) when a vertical window
+   *  resize settles (drag end, key press, or double-click reset). */
+  onRowSizesChange?: (sizes: number[]) => void;
+  /** Allow dragging the column's trailing gutter and its internal window
+   *  dividers to resize. Default `true`. */
   resizable?: boolean;
   /** Expect `WindowArray.Window` elements. */
   children?: ReactNode;
@@ -184,15 +196,25 @@ export interface WindowArrayProps extends HTMLAttributes<HTMLElement> {
   /** Initial fullscreen window when uncontrolled. */
   defaultFullscreenId?: string | null;
   onFullscreenChange?: (id: string | null) => void;
-  /** Adds a split button (two-panes icon) to every window's chrome (needs at least two
-   *  windows): a picker dialog chooses a second window and the two fill the
-   *  container as halves along the layout axis. Default `false`. */
+  /**
+   * @deprecated Split view is obsolete and will be removed in a future release.
+   * Adds a split button (two-panes icon) to every window's chrome (needs at least two
+   * windows): a picker dialog chooses a second window and the two fill the
+   * container as halves along the layout axis. Default `false`.
+   */
   splittable?: boolean;
-  /** Controlled split pair, in order `[half 1, half 2]`. Mutually exclusive
-   *  with fullscreen: when both are set, fullscreen wins. */
+  /**
+   * @deprecated Split view is obsolete and will be removed in a future release.
+   * Controlled split pair, in order `[half 1, half 2]`. Mutually exclusive
+   * with fullscreen: when both are set, fullscreen wins.
+   */
   splitIds?: [string, string] | null;
-  /** Initial split pair when uncontrolled. */
+  /**
+   * @deprecated Split view is obsolete and will be removed in a future release.
+   * Initial split pair when uncontrolled.
+   */
   defaultSplitIds?: [string, string] | null;
+  /** @deprecated Split view is obsolete and will be removed in a future release. */
   onSplitChange?: (ids: [string, string] | null) => void;
   /** Adds a pop-out button (external-window icon) to every window's chrome:
    *  the window's content opens alone in a separate browser window (a `PopOut`
@@ -257,6 +279,9 @@ export interface WindowArrayProps extends HTMLAttributes<HTMLElement> {
    *  line as tall as the band. No effect on the horizontal strip.
    *  Default `240`. */
   windowMinWidth?: number;
+  /** Minimum height (px) of a stacked window when resizing vertically inside a
+   *  column. Default `80`. */
+  windowMinHeight?: number;
   /** Expect `WindowArray.Column` elements. */
   children?: ReactNode;
 }
@@ -291,6 +316,7 @@ const Root = forwardRef<HTMLElement, WindowArrayProps>(function WindowArray(
     orientation = "auto",
     verticalBelow = DEFAULT_VERTICAL_BELOW,
     windowMinWidth = 240,
+    windowMinHeight = DEFAULT_WINDOW_MIN_HEIGHT,
     className,
     style,
     children,
@@ -355,6 +381,17 @@ const Root = forwardRef<HTMLElement, WindowArrayProps>(function WindowArray(
     },
     [onSplitChange, splitProp],
   );
+  const usesSplit =
+    splittable || splitProp !== undefined || defaultSplitIds != null || onSplitChange !== undefined;
+  useEffect(() => {
+    if (import.meta.env.DEV && usesSplit && !warnedSplitDeprecated) {
+      warnedSplitDeprecated = true;
+      // biome-ignore lint/suspicious/noConsole: dev-only deprecation warning
+      console.warn(
+        "WindowArray: split view (`splittable`, `splitIds`, `defaultSplitIds`, `onSplitChange`) is deprecated and will be removed in a future release.",
+      );
+    }
+  }, [usesSplit]);
   const [poppedState, setPoppedState] = useState<string[]>(() => defaultPoppedIds ?? []);
   const popped = poppedProp !== undefined ? poppedProp : poppedState;
   const setPopped = useCallback(
@@ -640,6 +677,210 @@ const Root = forwardRef<HTMLElement, WindowArrayProps>(function WindowArray(
     setWidthOverrides(({ [props.id]: _drop, ...rest }) => rest);
     props.onWidthChange?.(props.defaultWidth ?? DEFAULT_COLUMN_WIDTH);
   }, []);
+
+  // --- Row resize (cross-axis splitters between stacked windows in a column) -
+  // Stored per column, keyed by window id, as positive relative weights
+  // centered around 1 (so a newly added window defaults to weight 1 and takes
+  // a fair 1/N share while existing windows keep their relative proportions).
+  const [rowWeightOverrides, setRowWeightOverrides] = useState<
+    Record<string, Record<string, number>>
+  >({});
+  const [resizingRowKey, setResizingRowKey] = useState<string | null>(null);
+  const rowResizeStart = useRef<{
+    columnId: string;
+    index: number;
+    lineWindowIds: string[];
+    fullVisibleIds: string[];
+    startLineFractions: number[];
+    startColumnWeights: Record<string, number>;
+    lineWeightSum: number;
+    axisSize: number;
+    minPx: number;
+    controlled: boolean;
+    vertical: boolean;
+    onRowSizesChange?: (sizes: number[]) => void;
+  } | null>(null);
+
+  const measureCrossAxisSize = useCallback(() => {
+    const strip = stripRef.current;
+    if (!strip) return 0;
+    const computed = getComputedStyle(strip);
+    if (verticalRef.current) {
+      return (
+        strip.clientWidth -
+        (Number.parseFloat(computed.paddingLeft) || 0) -
+        (Number.parseFloat(computed.paddingRight) || 0)
+      );
+    }
+    return (
+      strip.clientHeight -
+      (Number.parseFloat(computed.paddingTop) || 0) -
+      (Number.parseFloat(computed.paddingBottom) || 0)
+    );
+  }, []);
+
+  const columnWindowWeights = useCallback(
+    (col: { props: WindowArrayColumnProps; windows: WindowArrayWindowProps[] }, visible: WindowArrayWindowProps[]) => {
+      const overrides = rowWeightOverrides[col.props.id];
+      const propSizes = col.props.rowSizes ?? col.props.defaultRowSizes;
+      const weights: Record<string, number> = {};
+      if (overrides) {
+        for (const w of visible) {
+          const val = overrides[w.id];
+          weights[w.id] = typeof val === "number" && Number.isFinite(val) && val > 0 ? val : 1;
+        }
+        return weights;
+      }
+      if (propSizes && propSizes.length > 0) {
+        const indexById = new Map<string, number>();
+        col.windows.forEach((w, i) => indexById.set(w.id, i));
+        const raw = visible.map((w) => {
+          const idx = indexById.get(w.id) ?? -1;
+          const val = idx >= 0 ? propSizes[idx] : undefined;
+          return typeof val === "number" && Number.isFinite(val) && val > 0 ? val : 1;
+        });
+        const norm = normalizeRowSizes(visible.length, raw);
+        visible.forEach((w, i) => {
+          weights[w.id] = (norm[i] ?? 1 / visible.length) * visible.length;
+        });
+        return weights;
+      }
+      for (const w of visible) {
+        weights[w.id] = 1;
+      }
+      return weights;
+    },
+    [rowWeightOverrides],
+  );
+
+  const { onPointerDown: onRowGutterPointerDown } = usePointerDrag({
+    onStart: (_origin, event) => {
+      const el = event.currentTarget as HTMLElement;
+      const columnId = el.dataset.rowCol;
+      const lineIndex = Number(el.dataset.rowLine);
+      const index = Number(el.dataset.rowIndex);
+      const col = columns.find((c) => c.props.id === columnId);
+      if (!columnId || !col || !Number.isFinite(lineIndex) || !Number.isFinite(index)) return;
+      const visible = col.windows.filter((w) => !resolvedPopped.includes(w.id));
+      const counts = bandLines(visible.length, perLine);
+      let offset = 0;
+      for (let l = 0; l < lineIndex; l++) offset += counts[l] ?? 0;
+      const count = counts[lineIndex] ?? 0;
+      const lineWindows = visible.slice(offset, offset + count);
+      if (index < 0 || index + 1 >= lineWindows.length) return;
+      const startColumnWeights = columnWindowWeights(col, visible);
+      const lineWeights = lineWindows.map((w) => startColumnWeights[w.id] ?? 1);
+      const lineWeightSum = lineWeights.reduce((a, b) => a + b, 0) || lineWindows.length;
+      const startLineFractions = normalizeRowSizes(lineWindows.length, lineWeights);
+      const axisSize = measureCrossAxisSize();
+      rowResizeStart.current = {
+        columnId,
+        index,
+        lineWindowIds: lineWindows.map((w) => w.id),
+        fullVisibleIds: visible.map((w) => w.id),
+        startLineFractions,
+        startColumnWeights,
+        lineWeightSum,
+        axisSize,
+        minPx: verticalRef.current ? windowMinWidth : windowMinHeight,
+        controlled: col.props.rowSizes !== undefined,
+        vertical: verticalRef.current,
+        onRowSizesChange: col.props.onRowSizesChange,
+      };
+      setResizingRowKey(`${columnId}:${lineIndex}:${index}`);
+    },
+    onMove: (delta) => {
+      const s = rowResizeStart.current;
+      if (!s || s.axisSize <= 0) return;
+      const deltaPx = s.vertical ? delta.dx : delta.dy;
+      const nextLine = resizeRowPair(
+        s.startLineFractions,
+        s.index,
+        deltaPx / s.axisSize,
+        s.minPx / s.axisSize,
+      );
+      const nextWeights: Record<string, number> = { ...s.startColumnWeights };
+      s.lineWindowIds.forEach((id, j) => {
+        nextWeights[id] = (nextLine[j] ?? 0) * s.lineWeightSum;
+      });
+      setRowWeightOverrides((prev) => ({ ...prev, [s.columnId]: nextWeights }));
+    },
+    onEnd: (delta) => {
+      const s = rowResizeStart.current;
+      rowResizeStart.current = null;
+      setResizingRowKey(null);
+      if (!s || s.axisSize <= 0) return;
+      const deltaPx = s.vertical ? delta.dx : delta.dy;
+      const finalLine = resizeRowPair(
+        s.startLineFractions,
+        s.index,
+        deltaPx / s.axisSize,
+        s.minPx / s.axisSize,
+      );
+      const finalWeights: Record<string, number> = { ...s.startColumnWeights };
+      s.lineWindowIds.forEach((id, j) => {
+        finalWeights[id] = (finalLine[j] ?? 0) * s.lineWeightSum;
+      });
+      const fullFractions = normalizeRowSizes(
+        s.fullVisibleIds.length,
+        s.fullVisibleIds.map((id) => finalWeights[id] ?? 1),
+      );
+      s.onRowSizesChange?.(fullFractions);
+      if (s.controlled) {
+        setRowWeightOverrides(({ [s.columnId]: _drop, ...rest }) => rest);
+      } else {
+        setRowWeightOverrides((prev) => ({ ...prev, [s.columnId]: finalWeights }));
+      }
+    },
+  });
+
+  const resizeRowByKey = useCallback(
+    (
+      col: { props: WindowArrayColumnProps; windows: WindowArrayWindowProps[] },
+      visible: WindowArrayWindowProps[],
+      lineWindowIds: string[],
+      index: number,
+      event: ReactKeyboardEvent<HTMLDivElement>,
+    ) => {
+      const grow = vertical ? "ArrowRight" : "ArrowDown";
+      const shrink = vertical ? "ArrowLeft" : "ArrowUp";
+      if (event.key !== grow && event.key !== shrink) return;
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      event.preventDefault();
+      const axisSize = measureCrossAxisSize();
+      if (axisSize <= 0) return;
+      const stepPx = event.shiftKey ? 24 : 8;
+      const deltaPx = event.key === grow ? stepPx : -stepPx;
+      const minPx = vertical ? windowMinWidth : windowMinHeight;
+      const currentWeights = columnWindowWeights(col, visible);
+      const lineWeights = lineWindowIds.map((id) => currentWeights[id] ?? 1);
+      const lineWeightSum = lineWeights.reduce((a, b) => a + b, 0) || lineWindowIds.length;
+      const startFracs = normalizeRowSizes(lineWindowIds.length, lineWeights);
+      const nextFracs = resizeRowPair(startFracs, index, deltaPx / axisSize, minPx / axisSize);
+      if (nextFracs[index] === startFracs[index]) return;
+      const nextWeights: Record<string, number> = { ...currentWeights };
+      lineWindowIds.forEach((id, j) => {
+        nextWeights[id] = (nextFracs[j] ?? 0) * lineWeightSum;
+      });
+      const fullFractions = normalizeRowSizes(
+        visible.length,
+        visible.map((w) => nextWeights[w.id] ?? 1),
+      );
+      col.props.onRowSizesChange?.(fullFractions);
+      if (col.props.rowSizes === undefined) {
+        setRowWeightOverrides((prev) => ({ ...prev, [col.props.id]: nextWeights }));
+      }
+    },
+    [vertical, measureCrossAxisSize, windowMinWidth, windowMinHeight, columnWindowWeights],
+  );
+
+  const resetRowSizes = useCallback(
+    (colProps: WindowArrayColumnProps, visibleCount: number) => {
+      setRowWeightOverrides(({ [colProps.id]: _drop, ...rest }) => rest);
+      colProps.onRowSizesChange?.(normalizeRowSizes(visibleCount));
+    },
+    [],
+  );
 
   // --- Drag-rearrange (dnd-kit core; Explorer precedent) --------------------
   const shared = useSfDnd();
@@ -1116,25 +1357,80 @@ const Root = forwardRef<HTMLElement, WindowArrayProps>(function WindowArray(
   const lastVisible =
     visibleColumns.length > 0 ? visibleColumns[visibleColumns.length - 1] : undefined;
   // Popped-out windows have left the strip, so the remaining windows in a column
-  // share its full height: subrow math and placement run on visible windows,
-  // keyed by id, indexed by the column's visible position.
+  // share its full height: cross-axis track math and placement run on visible
+  // windows, keyed by id, indexed by the column's visible position.
   // A vertical band wraps its windows onto lines of at most `perLine` (see
   // layout.ts); on the horizontal strip, and wherever a band's windows fit,
   // every band is one line and the grid is the plain gutter/column alternation.
-  // The subrows are the LCM over every line's window count, so the windows of
-  // any line, a short last line included, share the cross axis evenly.
+  // Each line's cumulative breakpoints are merged into one minimal set of
+  // fractional cross-axis tracks so every column can resize its stacked windows
+  // independently without nesting or remounting windows.
   const placementById = new Map<string, CSSProperties>();
   const lineCounts = visibleColumns.map((c) => bandLines(c.visible.length, perLine));
   const tracks = bandTracks(lineCounts.map((lines) => lines.length));
-  const subrows = subrowCount(lineCounts.flat());
-  visibleColumns.forEach(({ visible }, vci) => {
+  const lineEntries: {
+    col: { props: WindowArrayColumnProps; windows: WindowArrayWindowProps[] };
+    visible: WindowArrayWindowProps[];
+    lineIndex: number;
+    mainTrack: number;
+    lineWindows: WindowArrayWindowProps[];
+    fractions: number[];
+  }[] = [];
+  visibleColumns.forEach(({ col, visible }, vci) => {
     const first = tracks.bands[vci]?.start ?? vci * 2 + 2;
-    visible.forEach((w, row) => {
-      const slot = lineSlot(row, visible.length, perLine);
-      placementById.set(
-        w.id,
-        windowPlacement(first + slot.line * 2, rowTrack(slot.index, slot.count, subrows)),
-      );
+    const weights = columnWindowWeights(col, visible);
+    const counts = lineCounts[vci] ?? [];
+    let offset = 0;
+    counts.forEach((count, lineIndex) => {
+      const lineWindows = visible.slice(offset, offset + count);
+      offset += count;
+      const lineWeights = lineWindows.map((w) => weights[w.id] ?? 1);
+      const fractions = normalizeRowSizes(lineWindows.length, lineWeights);
+      lineEntries.push({
+        col,
+        visible,
+        lineIndex,
+        mainTrack: first + lineIndex * 2,
+        lineWindows,
+        fractions,
+      });
+    });
+  });
+  const cross = crossTracks(lineEntries.map((entry) => entry.fractions));
+  const rowGutters: {
+    key: string;
+    col: { props: WindowArrayColumnProps; windows: WindowArrayWindowProps[] };
+    visible: WindowArrayWindowProps[];
+    lineIndex: number;
+    lineWindowIds: string[];
+    index: number;
+    fractionBefore: number;
+    placement: CSSProperties;
+  }[] = [];
+  lineEntries.forEach((entry, entryIdx) => {
+    const spans = cross.spans[entryIdx] ?? [];
+    const lineWindowIds = entry.lineWindows.map((w) => w.id);
+    const resizable = entry.col.props.resizable ?? true;
+    entry.lineWindows.forEach((w, i) => {
+      const span = spans[i] ?? { start: 1, span: 1 };
+      placementById.set(w.id, windowPlacement(entry.mainTrack, span));
+      if (resizable && i + 1 < entry.lineWindows.length) {
+        const nextSpan = spans[i + 1];
+        if (nextSpan) {
+          rowGutters.push({
+            key: `${entry.col.props.id}:${entry.lineIndex}:${i}`,
+            col: entry.col,
+            visible: entry.visible,
+            lineIndex: entry.lineIndex,
+            lineWindowIds,
+            index: i,
+            fractionBefore: entry.fractions[i] ?? 0.5,
+            placement: vertical
+              ? { gridRow: entry.mainTrack, gridColumn: nextSpan.start }
+              : { gridColumn: entry.mainTrack, gridRow: nextSpan.start },
+          });
+        }
+      }
     });
   });
   // Vertical band heights come from their own store (seeded from the width,
@@ -1158,9 +1454,9 @@ const Root = forwardRef<HTMLElement, WindowArrayProps>(function WindowArray(
     mainTracks[last] = Math.max(0, (mainTracks[last] ?? 0) - squeeze);
   }
   // Vertical orientation transposes the templates: column tracks become row
-  // tracks and the fractional subrows split the width instead of the height.
+  // tracks and the fractional cross-axis tracks split the width instead of the height.
   const mainTemplate = mainTracks.map((w) => (w == null ? gapSize : `${w}px`)).join(" ");
-  const crossTemplate = `repeat(${subrows}, minmax(0, 1fr))`;
+  const crossTemplate = cross.weights.map((w) => `minmax(0, ${w.toFixed(6)}fr)`).join(" ");
   const stripStyle: CSSProperties | undefined = lastVisible
     ? vertical
       ? { gridTemplateRows: mainTemplate, gridTemplateColumns: crossTemplate }
@@ -1218,7 +1514,10 @@ const Root = forwardRef<HTMLElement, WindowArrayProps>(function WindowArray(
       data-has-split={resolvedSplit != null ? "" : undefined}
       data-snap={snap ? "" : undefined}
       data-controls={controls ? "" : undefined}
-      data-interacting={draggingId != null || resizingId != null ? "" : undefined}
+      data-interacting={
+        draggingId != null || resizingId != null || resizingRowKey != null ? "" : undefined
+      }
+      data-dragging-window={draggingId != null ? "" : undefined}
       onKeyDown={onKeyDownProp}
       onPointerMove={handleRootPointerMove}
       onPointerLeave={handleRootPointerLeave}
@@ -1401,6 +1700,28 @@ const Root = forwardRef<HTMLElement, WindowArrayProps>(function WindowArray(
                   />
                 ));
               })}
+              {/* Cross-axis resize splitters between stacked windows inside each
+                  column (or side-by-side windows on a line when vertical).
+                  Rendered after column gutters and windows so column gutters
+                  remain first in separator order and splitters paint cleanly
+                  in the gap between windows. */}
+              {rowGutters.map((rg) => (
+                <RowGutterView
+                  key={rg.key}
+                  columnId={rg.col.props.id}
+                  lineIndex={rg.lineIndex}
+                  index={rg.index}
+                  vertical={vertical}
+                  placement={rg.placement}
+                  fractionBefore={rg.fractionBefore}
+                  resizing={resizingRowKey === rg.key}
+                  onPointerDown={onRowGutterPointerDown}
+                  onKeyDown={(event) =>
+                    resizeRowByKey(rg.col, rg.visible, rg.lineWindowIds, rg.index, event)
+                  }
+                  onReset={() => resetRowSizes(rg.col.props, rg.visible.length)}
+                />
+              ))}
             </div>
           </div>
         );
@@ -1538,6 +1859,9 @@ function ColumnBackdrop({
     defaultWidth: _defaultWidth,
     onWidthChange: _onWidthChange,
     minWidth: _minWidth,
+    rowSizes: _rowSizes,
+    defaultRowSizes: _defaultRowSizes,
+    onRowSizesChange: _onRowSizesChange,
     resizable: _resizable,
     className,
     style,
@@ -1633,6 +1957,57 @@ function GutterView({
       onPointerDown={onPointerDown}
       onKeyDown={(event) => onKeyDown(leftColumn, event)}
       onDoubleClick={() => onReset(leftColumn)}
+    />
+  );
+}
+
+interface RowGutterViewProps {
+  columnId: string;
+  lineIndex: number;
+  index: number;
+  vertical: boolean;
+  placement: CSSProperties;
+  fractionBefore: number;
+  resizing: boolean;
+  onPointerDown: (event: React.PointerEvent) => void;
+  onKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
+  onReset: () => void;
+}
+
+function RowGutterView({
+  columnId,
+  lineIndex,
+  index,
+  vertical,
+  placement,
+  fractionBefore,
+  resizing,
+  onPointerDown,
+  onKeyDown,
+  onReset,
+}: RowGutterViewProps) {
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a focusable, draggable resize grip is not an <hr>
+    <div
+      role="separator"
+      // A horizontal line (between stacked windows in a column) is "horizontal",
+      // resized with Up/Down; in a vertical band the divider between side-by-side
+      // windows is "vertical", resized with Left/Right.
+      aria-orientation={vertical ? "vertical" : "horizontal"}
+      aria-label="Resize window"
+      aria-valuenow={Math.round(fractionBefore * 100)}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      tabIndex={0}
+      className={`${styles.rowGutter} ${hitArea.handle}`}
+      style={placement}
+      data-row-col={columnId}
+      data-row-line={lineIndex}
+      data-row-index={index}
+      data-dragging={resizing ? "" : undefined}
+      onPointerDown={onPointerDown}
+      onKeyDown={onKeyDown}
+      onDoubleClick={onReset}
     />
   );
 }

@@ -328,6 +328,114 @@ export function rowTrack(
   return { start: from + 1, span: Math.min(to, subrows) - from };
 }
 
+/** Normalize positive weights for `count` windows on a line into fractions
+ *  summing to 1. Missing or non-positive entries fall back to 1 (an equal
+ *  share). */
+export function normalizeRowSizes(count: number, weights?: readonly number[]): number[] {
+  if (count <= 0) return [];
+  const raw: number[] = [];
+  let sum = 0;
+  for (let i = 0; i < count; i++) {
+    const w = weights?.[i];
+    const valid = typeof w === "number" && Number.isFinite(w) && w > 0 ? w : 1;
+    raw.push(valid);
+    sum += valid;
+  }
+  return raw.map((w) => w / sum);
+}
+
+/** Adjust the boundary between `fractions[index]` and `fractions[index + 1]`
+ *  by `deltaFraction`, keeping their combined share constant and clamping each
+ *  side to at least `minFraction` (or half the pair when the pair is smaller). */
+export function resizeRowPair(
+  fractions: readonly number[],
+  index: number,
+  deltaFraction: number,
+  minFraction: number,
+): number[] {
+  const a = fractions[index];
+  const b = fractions[index + 1];
+  if (a === undefined || b === undefined) return [...fractions];
+  const pair = a + b;
+  const floor = Math.min(Math.max(0, minFraction), pair / 2);
+  const nextA = clamp(a + deltaFraction, floor, pair - floor);
+  const nextB = pair - nextA;
+  const out = [...fractions];
+  out[index] = nextA;
+  out[index + 1] = nextB;
+  return out;
+}
+
+const BREAKPOINT_EPS = 1e-6;
+
+/** Merge every line's cumulative cross-axis breakpoints into one minimal set of
+ *  fractional grid tracks, and return each line's 1-based `{ start, span }`
+ *  placements on those tracks. Because each column's windows are direct
+ *  children of one flat strip grid, independent per-column heights share the
+ *  strip's single cross-axis template without nesting or remounting windows. */
+export function crossTracks(lines: readonly (readonly number[])[]): {
+  weights: number[];
+  spans: { start: number; span: number }[][];
+} {
+  const rawBreaks: number[] = [0, 1];
+  const lineEdges: number[][] = lines.map((line) => {
+    if (line.length === 0) return [];
+    const edges = [0];
+    let acc = 0;
+    for (let i = 0; i < line.length; i++) {
+      acc += line[i] ?? 0;
+      const edge = i === line.length - 1 ? 1 : clamp(acc, 0, 1);
+      edges.push(edge);
+      rawBreaks.push(edge);
+    }
+    return edges;
+  });
+
+  rawBreaks.sort((a, b) => a - b);
+  const breaks: number[] = [0];
+  for (const b of rawBreaks) {
+    const prev = breaks[breaks.length - 1] ?? 0;
+    if (b - prev > BREAKPOINT_EPS) {
+      breaks.push(b);
+    }
+  }
+  if (breaks.length < 2) {
+    breaks.push(1);
+  } else {
+    breaks[breaks.length - 1] = 1;
+  }
+
+  const weights: number[] = [];
+  for (let i = 0; i < breaks.length - 1; i++) {
+    weights.push((breaks[i + 1] ?? 1) - (breaks[i] ?? 0));
+  }
+
+  const findBreak = (value: number): number => {
+    let best = 0;
+    let bestDist = Math.abs((breaks[0] ?? 0) - value);
+    for (let i = 1; i < breaks.length; i++) {
+      const dist = Math.abs((breaks[i] ?? 0) - value);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = i;
+      }
+    }
+    return best;
+  };
+
+  const spans = lineEdges.map((edges) => {
+    const out: { start: number; span: number }[] = [];
+    for (let i = 0; i < edges.length - 1; i++) {
+      const lo = findBreak(edges[i] ?? 0);
+      const hi = Math.max(lo + 1, findBreak(edges[i + 1] ?? 1));
+      out.push({ start: lo + 1, span: hi - lo });
+    }
+    return out;
+  });
+
+  return { weights, spans };
+}
+
 // --- Vertical bands: wrapping onto lines --------------------------------------
 // In the vertical orientation a column is a full-width band and its windows
 // sit side by side. A band holds only as many windows per line as keep each

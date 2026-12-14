@@ -1905,3 +1905,78 @@ test("a hidden strip keeps its orientation", async ({ mount, page }) => {
   );
   await expect(root).toHaveAttribute("data-orientation", "horizontal");
 });
+
+test("dragging a row gutter resizes stacked windows vertically within one column, clamped at windowMinHeight, and double-click resets", async ({
+  mount,
+  page,
+}) => {
+  await mount(<WindowArrayHarness height={420} />);
+  const w1a = page.locator('[data-window-id="w1a"]');
+  const w1b = page.locator('[data-window-id="w1b"]');
+  const w2a = page.locator('[data-window-id="w2a"]');
+  const w2b = page.locator('[data-window-id="w2b"]');
+  const rowGutter = page.locator('[role="separator"][data-row-col="col-1"][data-row-index="0"]');
+
+  const before1a = await w1a.boundingBox();
+  const before1b = await w1b.boundingBox();
+  const before2a = await w2a.boundingBox();
+  const gb = await rowGutter.boundingBox();
+  if (!before1a || !before1b || !before2a || !gb) throw new Error("missing bounding boxes");
+  expect(Math.abs(before1a.height - before1b.height)).toBeLessThan(2);
+
+  // Drag the divider between w1a and w1b down by 60px.
+  await dragMouse(
+    page,
+    { x: gb.x + gb.width / 2, y: gb.y + gb.height / 2 },
+    { x: gb.x + gb.width / 2, y: gb.y + gb.height / 2 + 60 },
+  );
+  const grown1a = await w1a.boundingBox();
+  const shrunk1b = await w1b.boundingBox();
+  const after2a = await w2a.boundingBox();
+  const after2b = await w2b.boundingBox();
+  if (!grown1a || !shrunk1b || !after2a || !after2b) throw new Error("missing bounding boxes");
+  expect(Math.round(grown1a.height - before1a.height)).toBeGreaterThanOrEqual(56);
+  expect(Math.round(grown1a.height - before1a.height)).toBeLessThanOrEqual(64);
+  expect(Math.round(before1b.height - shrunk1b.height)).toBeGreaterThanOrEqual(56);
+  // Column 2 stays equal and unaffected.
+  expect(Math.abs(after2a.height - before2a.height)).toBeLessThan(2);
+  expect(Math.abs(after2a.height - after2b.height)).toBeLessThan(2);
+
+  // Drag far down: w1b clamps at the default 80px minimum (minus its vertical gap margin).
+  const gb2 = await rowGutter.boundingBox();
+  if (!gb2) throw new Error("missing bounding box");
+  await dragMouse(
+    page,
+    { x: gb2.x + gb2.width / 2, y: gb2.y + gb2.height / 2 },
+    { x: gb2.x + gb2.width / 2, y: gb2.y + gb2.height / 2 + 400 },
+  );
+  const min1b = await w1b.boundingBox();
+  if (!min1b) throw new Error("missing bounding box");
+  expect(min1b.height).toBeGreaterThanOrEqual(68);
+  expect(min1b.height).toBeLessThanOrEqual(84);
+
+  // Double-click resets col-1 back to equal heights.
+  await rowGutter.dblclick();
+  const reset1a = await w1a.boundingBox();
+  const reset1b = await w1b.boundingBox();
+  if (!reset1a || !reset1b) throw new Error("missing bounding boxes");
+  expect(Math.abs(reset1a.height - reset1b.height)).toBeLessThan(2);
+});
+
+test("row gutter keyboard: Up/Down arrows resize stacked windows in a column", async ({
+  mount,
+  page,
+}) => {
+  await mount(<WindowArrayHarness height={420} />);
+  const w1a = page.locator('[data-window-id="w1a"]');
+  const rowGutter = page.locator('[role="separator"][data-row-col="col-1"][data-row-index="0"]');
+  const before = await w1a.boundingBox();
+  if (!before) throw new Error("missing bounding box");
+  await expect(rowGutter).toHaveAttribute("aria-orientation", "horizontal");
+  await rowGutter.focus();
+  await page.keyboard.press("Shift+ArrowDown");
+  const after = await w1a.boundingBox();
+  if (!after) throw new Error("missing bounding box");
+  expect(after.height - before.height).toBeGreaterThanOrEqual(20);
+  expect(after.height - before.height).toBeLessThanOrEqual(28);
+});

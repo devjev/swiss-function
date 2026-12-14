@@ -196,7 +196,8 @@ export const Elevated: Story = () => <Demo elevation={4} />;
  *  expands a window over the WindowArray container only (Escape exits). */
 export const FullscreenAndScrollingBodies: Story = () => <Demo longBodies />;
 
-/** `splittable` adds a split button (two panes) to every window's chrome. Clicking it
+/** @deprecated Split view is obsolete and scheduled for removal.
+ *  `splittable` adds a split button (two panes) to every window's chrome. Clicking it
  *  opens a small dialog: the clicked window fills half 1, the picked window
  *  half 2, and the two split the container along the layout axis (top/bottom
  *  when vertical). The pressed button or Escape exits; maximize is hidden

@@ -233,6 +233,63 @@
   pointer-events: none;
 }
 
+/* Cross-axis resize gutter between stacked windows in a column (or side-by-side
+   windows on a line when vertical). Placed on the boundary grid line between
+   window i and window i + 1 and pulled back by half a gap so it sits centered
+   in the margin gap between them without overlapping either window. */
+.rowGutter {
+  position: relative;
+  z-index: 1;
+  align-self: start;
+  justify-self: stretch;
+  block-size: var(--sf-wa-gap, calc(var(--sf-unit) / 2));
+  margin-block-start: calc(var(--sf-wa-gap, calc(var(--sf-unit) / 2)) / -2);
+  cursor: row-resize;
+  touch-action: none;
+  outline: none;
+}
+.root[data-orientation="vertical"] .rowGutter {
+  align-self: stretch;
+  justify-self: start;
+  block-size: auto;
+  inline-size: var(--sf-wa-gap, calc(var(--sf-unit) / 2));
+  margin-block-start: 0;
+  margin-inline-start: calc(var(--sf-wa-gap, calc(var(--sf-unit) / 2)) / -2);
+  cursor: col-resize;
+}
+.rowGutter::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 50%;
+  block-size: 2px;
+  transform: translateY(-50%);
+  background-color: transparent;
+  transition: background-color var(--sf-duration-fast) var(--sf-ease-out);
+}
+.root[data-orientation="vertical"] .rowGutter::after {
+  inset-inline: auto;
+  inset-block: 0;
+  inset-inline-start: 50%;
+  block-size: auto;
+  inline-size: 2px;
+  transform: translateX(-50%);
+}
+.rowGutter:focus-visible::after,
+.rowGutter[data-dragging]::after {
+  background-color: var(--sf-color-primary);
+}
+@media (hover: hover) and (pointer: fine) {
+  .rowGutter:hover::after {
+    background-color: var(--sf-color-primary);
+  }
+}
+.root[data-has-fullscreen] .rowGutter,
+.root[data-has-split] .rowGutter,
+.root[data-dragging-window] .rowGutter {
+  pointer-events: none;
+}
+
 .window {
   position: relative;
   display: grid;
@@ -588,7 +645,8 @@
   .window,
   .iconButton,
   .pager,
-  .gutter::after {
+  .gutter::after,
+  .rowGutter::after {
     transition: none;
   }
 }
