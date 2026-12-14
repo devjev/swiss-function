@@ -531,11 +531,17 @@
 }
 
 /* Drag ghost rendered in the DragOverlay portal: just the title bar — no full
-   window, no scaling, no rotation. */
+   window, no scaling, no rotation. The overlay is the dragged window's box;
+   the ghost sits where the pointer took the title bar (less a unit), so it
+   stays under the pointer however far along the bar the drag began. The
+   offset is physical (`margin-left`): the overlay is placed in viewport
+   coordinates, whatever the writing direction. */
 .dragGhost {
   display: flex;
   align-items: center;
+  inline-size: max-content;
   max-inline-size: calc(var(--sf-unit) * 12);
+  margin-left: max(0px, calc(var(--sf-window-array-grab-x, 0px) - var(--sf-unit)));
   padding: calc(var(--sf-unit) / 4) calc(var(--sf-unit) / 2);
   font-family: var(--sf-font-sans);
   font-size: var(--sf-font-size-sm);

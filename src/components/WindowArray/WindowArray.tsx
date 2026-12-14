@@ -989,6 +989,7 @@ const Root = forwardRef<HTMLElement, WindowArrayProps>(function WindowArray(
   const shared = useSfDnd();
   const regionId = useId();
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  const grabXRef = useRef(0);
   const [dropSlot, setDropSlot] = useState<DropSlot | null>(null);
   // dnd-kit arrives with the first strip that can drag (`onWindowMove`) or
   // take a host drop (a provider): issue #93. The strip renders the same
@@ -1039,6 +1040,16 @@ const Root = forwardRef<HTMLElement, WindowArrayProps>(function WindowArray(
   const onDragStart = useCallback(
     (e: DragStartEvent) => {
       const id = String(e.active.id);
+      // Where the pointer took the title bar, from the window's left edge: the
+      // overlay starts on the window's box, so the ghost moves this far in to
+      // stay under the pointer.
+      const point = pointOf(e.activatorEvent);
+      // (dnd-kit has not measured the window yet at this point, so read it.)
+      const rect = handleRefs.current
+        .get(id)
+        ?.closest<HTMLElement>("[data-window-id]")
+        ?.getBoundingClientRect();
+      grabXRef.current = point && rect ? Math.max(0, point.x - rect.left) : 0;
       setDraggingId(id);
       setActive(id);
     },
@@ -1468,7 +1479,7 @@ const Root = forwardRef<HTMLElement, WindowArrayProps>(function WindowArray(
   };
   const renderWindowOverlay = (activeId: string): ReactNode => {
     const w = allWindowsRef.current.find((x) => x.id === activeId);
-    return w ? <div className={styles.dragGhost}>{w.title}</div> : null;
+    return w ? <DragGhost title={w.title} grabX={grabXRef.current} /> : null;
   };
 
   // --- Split view -------------------------------------------------------------
@@ -1918,7 +1929,7 @@ const Root = forwardRef<HTMLElement, WindowArrayProps>(function WindowArray(
                 renderOverlay={renderWindowOverlay}
                 overlay={
                   draggingProps ? (
-                    <div className={styles.dragGhost}>{draggingProps.title}</div>
+                    <DragGhost title={draggingProps.title} grabX={grabXRef.current} />
                   ) : null
                 }
               />
@@ -2492,3 +2503,31 @@ const WindowButton = forwardRef<HTMLButtonElement, WindowArrayWindowButtonProps>
 );
 
 export const WindowArray = Object.assign(Root, { Column, Window, WindowButton });
+
+/** The title bar shown under the pointer while a window is dragged. The
+ *  overlay starts on the window's box; the ghost moves in to where the pointer
+ *  took the bar, less a unit, so the pointer rests on its leading part. */
+function DragGhost({ title, grabX }: { title: ReactNode; grabX: number }) {
+  return (
+    <div
+      className={styles.dragGhost}
+      style={{ "--sf-window-array-grab-x": `${grabX}px` } as CSSProperties}
+    >
+      {title}
+    </div>
+  );
+}
+
+/** The viewport point of a drag's activating pointer or touch event. */
+function pointOf(event: Event | null): { x: number; y: number } | null {
+  if (!event) return null;
+  if ("touches" in event) {
+    const t = (event as TouchEvent).touches[0] ?? (event as TouchEvent).changedTouches[0];
+    return t ? { x: t.clientX, y: t.clientY } : null;
+  }
+  if ("clientX" in event) {
+    const m = event as MouseEvent;
+    return { x: m.clientX, y: m.clientY };
+  }
+  return null;
+}
