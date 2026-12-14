@@ -2357,3 +2357,65 @@ test("with a mouse and keyboard, Enter sends and the keyboard's Return says so",
   await expect(c.locator("textarea")).toHaveAttribute("enterkeyhint", "send");
   await expect(c.locator("textarea")).toBeFocused();
 });
+
+test('table="data-table" renders a DataTable grid for table parts', async ({ mount }) => {
+  const msg: ChatMessage = {
+    id: "a1",
+    role: "assistant",
+    parts: [
+      {
+        type: "table",
+        caption: "Net flows",
+        columns: [
+          { key: "name", label: "Class" },
+          { key: "net", label: "Net" },
+        ],
+        rows: [
+          { name: "CH A", net: 1284500 },
+          { name: "CH I", net: 613800 },
+        ],
+      },
+    ],
+  };
+  const c = await mount(
+    <Chat messages={[msg]} onSubmit={() => {}} height={360} table="data-table" />,
+  );
+  await expect(c.getByText("Net flows")).toBeVisible();
+  const grid = c.getByRole("grid");
+  await expect(grid).toBeVisible();
+  await expect(grid).toContainText("1'284'500");
+  await expect(grid).toContainText("CH A");
+});
+
+test("queueable queues follow-ups while working, allows removal, and auto-dispatches on finish", async ({
+  mount,
+}) => {
+  const submitted: string[] = [];
+  const render = (working: boolean) => (
+    <Chat
+      messages={[{ id: "u1", role: "user", content: "Initial" }]}
+      onSubmit={(text) => submitted.push(text)}
+      working={working}
+      queueable
+      height={360}
+    />
+  );
+  const c = await mount(render(true));
+  const input = c.locator("textarea");
+  await input.fill("First follow-up");
+  await input.press("Enter");
+  await input.fill("Second follow-up");
+  await input.press("Enter");
+  // Neither submitted yet while working; both sit in the queue list above the rule.
+  expect(submitted).toEqual([]);
+  const list = c.getByRole("list", { name: "Queued messages" });
+  await expect(list).toBeVisible();
+  await expect(list.getByRole("listitem")).toHaveCount(2);
+  // Remove the first queued message before it runs.
+  await list.getByRole("button", { name: "Remove queued message: First follow-up" }).click();
+  await expect(list.getByRole("listitem")).toHaveCount(1);
+  // Once working finishes, the remaining queued message dispatches automatically.
+  await c.update(render(false));
+  await expect.poll(() => submitted).toEqual(["Second follow-up"]);
+  await expect(c.getByRole("list", { name: "Queued messages" })).toHaveCount(0);
+});

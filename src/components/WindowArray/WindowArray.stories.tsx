@@ -1,6 +1,13 @@
 import type { Story } from "@ladle/react";
 import { useEffect, useRef, useState } from "react";
-import type { WindowArrayElevation, WindowArrayHandle, WindowMove } from "./WindowArray";
+import { Button } from "../Button";
+import { ToggleGroup } from "../ToggleGroup";
+import type {
+  WindowArrayElevation,
+  WindowArrayHandle,
+  WindowArrayLayout,
+  WindowMove,
+} from "./WindowArray";
 import { WindowArray } from "./WindowArray";
 import { applyWindowMove } from "./WindowArray.harness";
 
@@ -66,6 +73,7 @@ function Demo({
   hotkeys = false,
   splittable = false,
   popOutable = false,
+  layout = "none",
   elevation,
 }: {
   columns?: DemoColumn[];
@@ -77,6 +85,7 @@ function Demo({
   hotkeys?: boolean;
   splittable?: boolean;
   popOutable?: boolean;
+  layout?: WindowArrayLayout;
   elevation?: WindowArrayElevation;
 }) {
   const [columns, setColumns] = useState(initial);
@@ -114,6 +123,7 @@ function Demo({
         controls={controls}
         splittable={splittable}
         popOutable={popOutable}
+        layout={layout}
         apiRef={api}
         elevation={elevation}
       >
@@ -139,6 +149,128 @@ function Demo({
 /** Three columns with stacked windows: drag titles to rearrange (gutters make
  *  new columns), drag gutters to resize, arrows/Home/End to navigate. */
 export const Basic: Story = () => <Demo />;
+
+/** Switch between viewport-proportioned layout modes live and add/close windows
+ *  to watch each mode size columns relative to the viewport: `none` (manual
+ *  widths), `single` (100% per column), `halves` (50% each, 2 visible + fold),
+ *  `thirds` (33% each), `primary` (62/38 master + sidecar), `focus` (active
+ *  column expands to 68%), and `fit` (equal share of 100% down to min width). */
+export const LayoutModes: Story = () => {
+  const [layout, setLayout] = useState<WindowArrayLayout>("halves");
+  const nextId = useRef(2);
+  const makeInitial = (): DemoColumn[] => [
+    {
+      id: "col-1",
+      windows: [
+        {
+          id: "win-1",
+          title: "Window 1",
+          body: "Click + New window to add columns and watch how each layout mode sizes them relative to the viewport.",
+        },
+      ],
+    },
+  ];
+  const [columns, setColumns] = useState<DemoColumn[]>(makeInitial);
+  const [activeId, setActiveId] = useState<string | null>("win-1");
+  const modes: WindowArrayLayout[] = [
+    "none",
+    "single",
+    "halves",
+    "thirds",
+    "primary",
+    "focus",
+    "fit",
+  ];
+  const addWindow = () => {
+    const n = nextId.current++;
+    const id = `win-${n}`;
+    setColumns((cols) => [
+      ...cols,
+      {
+        id: `col-${n}`,
+        windows: [
+          {
+            id,
+            title: `Window ${n}`,
+            body: `Column ${n} — drag its title bar onto another window to stack vertically, or drag the gutters to override its size.`,
+          },
+        ],
+      },
+    ]);
+    setActiveId(id);
+  };
+  const close = (id: string) =>
+    setColumns((cols) =>
+      cols
+        .map((c) => ({ ...c, windows: c.windows.filter((w) => w.id !== id) }))
+        .filter((c) => c.windows.length > 0),
+    );
+  const move = (m: WindowMove) => setColumns((cols) => applyWindowMove(cols, m));
+  const reset = () => {
+    nextId.current = 2;
+    setColumns(makeInitial());
+    setActiveId("win-1");
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "calc(var(--sf-unit) / 2)" }}>
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: "calc(var(--sf-unit) / 2)",
+        }}
+      >
+        <ToggleGroup
+          value={[layout]}
+          onValueChange={(next) => {
+            const picked = next[0] as WindowArrayLayout | undefined;
+            if (picked) setLayout(picked);
+          }}
+        >
+          {modes.map((mode) => (
+            <ToggleGroup.Item key={mode} value={mode}>
+              {mode}
+            </ToggleGroup.Item>
+          ))}
+        </ToggleGroup>
+        <Button size="sm" onClick={addWindow}>
+          + New window
+        </Button>
+        <Button size="sm" variant="secondary" onClick={reset}>
+          Reset
+        </Button>
+      </div>
+      <div style={{ blockSize: 420 }}>
+        <WindowArray
+          aria-label="Layout modes workspace"
+          layout={layout}
+          activeId={activeId}
+          onActiveChange={setActiveId}
+          onWindowMove={move}
+          snap
+          controls
+        >
+          {columns.map((col) => (
+            <WindowArray.Column key={col.id} id={col.id} defaultWidth={360}>
+              {col.windows.map((win) => (
+                <WindowArray.Window
+                  key={win.id}
+                  id={win.id}
+                  title={win.title}
+                  onClose={() => close(win.id)}
+                >
+                  <Paragraphs text={win.body} />
+                </WindowArray.Window>
+              ))}
+            </WindowArray.Column>
+          ))}
+        </WindowArray>
+      </div>
+    </div>
+  );
+};
 
 /** Enough columns to overflow: the strip scrolls horizontally with proximity
  *  column snapping, edge paddles switch columns (they fade in as the pointer

@@ -13,6 +13,7 @@ export type {
   ChatMinimap,
   ChatPart,
   ChatProps,
+  ChatQueuedMessage,
   ChatRole,
   ChatStatusLine,
   ChatStepStatus,

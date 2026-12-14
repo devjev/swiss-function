@@ -708,7 +708,8 @@ export const Tools: Story = () => {
 export const ToolRuns: Story<{
   variant: "terminal" | "log";
   groupTools: "name" | "any" | "off";
-}> = ({ variant, groupTools }) => {
+  compactTools: boolean;
+}> = ({ variant, groupTools, compactTools }) => {
   const blocks = ["Scope", "Open questions", "Suppliers", "Controls role", "Commissioning role"];
   const [messages] = useState<ChatMessage[]>([
     { id: "u1", role: "user", content: "Clear out the notes I no longer need." },
@@ -766,14 +767,16 @@ export const ToolRuns: Story<{
         height={520}
         variant={variant}
         groupTools={groupTools === "off" ? false : groupTools}
+        compactTools={compactTools}
       />
     </div>
   );
 };
-ToolRuns.args = { variant: "log", groupTools: "name" };
+ToolRuns.args = { variant: "log", groupTools: "name", compactTools: false };
 ToolRuns.argTypes = {
   variant: { options: ["log", "terminal"], control: { type: "radio" } },
   groupTools: { options: ["name", "any", "off"], control: { type: "radio" } },
+  compactTools: { control: { type: "boolean" } },
 };
 
 /**
@@ -782,7 +785,7 @@ ToolRuns.argTypes = {
  * end their column; a table wider than the transcript scrolls inside itself.
  * `ChatTable` is exported for a `renderPart` block of the host's own.
  */
-export const Table: Story = () => {
+export const Table: Story<{ table: "terminal" | "data-table" }> = ({ table }) => {
   const [messages] = useState<ChatMessage[]>([
     { id: "u1", role: "user", content: "Where did the Q3 inflows come from?" },
     {
@@ -812,10 +815,86 @@ export const Table: Story = () => {
   return (
     <div style={{ display: "grid", gap: "calc(var(--sf-unit) * 2)" }}>
       <div style={{ maxWidth: 640 }}>
-        <Chat messages={messages} onSubmit={() => {}} height={360} />
+        <Chat messages={messages} onSubmit={() => {}} height={360} table={table} />
       </div>
       <div style={{ maxWidth: 320 }}>
-        <Chat messages={messages} onSubmit={() => {}} height={360} />
+        <Chat messages={messages} onSubmit={() => {}} height={360} table={table} />
+      </div>
+    </div>
+  );
+};
+Table.args = { table: "terminal" };
+Table.argTypes = {
+  table: { options: ["terminal", "data-table"], control: { type: "radio" } },
+};
+
+/**
+ * Built-in follow-up queue (`queueable`): while the assistant is `working`,
+ * pressing Enter queues prompts above the working rule instead of blocking
+ * input. Click `×` to drop a queued item, or finish the current turn to watch
+ * the next queued prompt dispatch automatically.
+ */
+export const Queue: Story = () => {
+  const [messages, setMessages] = useState<ChatMessage[]>([
+    { id: "u1", role: "user", content: "What is our total demand for 2026?" },
+    {
+      id: "a1",
+      role: "assistant",
+      parts: [
+        {
+          type: "thinking",
+          status: "running",
+          label: "Working…",
+          steps: [
+            { id: "s1", label: "Routing the turn", status: "done" },
+            { id: "s2", label: "Grounded on the current view", status: "done" },
+            { id: "s3", label: "Narrating the answer", status: "running" },
+          ],
+        },
+      ],
+    },
+  ]);
+  const [working, setWorking] = useState(true);
+
+  const finishTurn = () => {
+    setMessages((prev) =>
+      prev.map((m, i) =>
+        i === prev.length - 1
+          ? { ...m, parts: [{ type: "text", text: "2026 total demand is $26,798.34m." }] }
+          : m,
+      ),
+    );
+    setWorking(false);
+  };
+
+  const handleSubmit = (text: string) => {
+    const id = String(Date.now());
+    setMessages((prev) => [
+      ...prev,
+      { id: `u-${id}`, role: "user", content: text },
+      {
+        id: `a-${id}`,
+        role: "assistant",
+        parts: [{ type: "thinking", status: "running", label: "Working…", steps: [] }],
+      },
+    ]);
+    setWorking(true);
+  };
+
+  return (
+    <div style={{ display: "grid", gap: "var(--sf-unit)", maxWidth: 640 }}>
+      <Chat
+        messages={messages}
+        onSubmit={handleSubmit}
+        working={working}
+        queueable
+        height={420}
+        placeholder="Type a follow-up while working…"
+      />
+      <div>
+        <Button size="sm" onClick={finishTurn} disabled={!working}>
+          Finish current turn
+        </Button>
       </div>
     </div>
   );

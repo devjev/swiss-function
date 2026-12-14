@@ -2,6 +2,7 @@ export type {
   WindowArrayColumnProps,
   WindowArrayExternalDrop,
   WindowArrayHandle,
+  WindowArrayLayout,
   WindowArrayProps,
   WindowArrayWindowButtonProps,
   WindowArrayWindowProps,

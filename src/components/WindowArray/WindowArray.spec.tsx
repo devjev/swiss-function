@@ -1980,3 +1980,134 @@ test("row gutter keyboard: Up/Down arrows resize stacked windows in a column", a
   expect(after.height - before.height).toBeGreaterThanOrEqual(20);
   expect(after.height - before.height).toBeLessThanOrEqual(28);
 });
+
+test("layout='halves' fits two columns cleanly in the viewport and places column 3 past the fold", async ({
+  mount,
+  page,
+}) => {
+  await mount(<WindowArrayHarness width={640} height={360} layout="halves" />);
+  const root = page.getByTestId("window-array");
+  await expect(root).toHaveAttribute("data-layout", "halves");
+  const rootBox = await root.boundingBox();
+  const c1 = await page.locator('div[data-column-id="col-1"]').boundingBox();
+  const c2 = await page.locator('div[data-column-id="col-2"]').boundingBox();
+  const c3 = await page.locator('div[data-column-id="col-3"]').boundingBox();
+  if (!rootBox || !c1 || !c2 || !c3) throw new Error("missing bounding boxes");
+  // Col 1 and Col 2 are equal halves, both inside the viewport.
+  expect(Math.abs(c1.width - c2.width)).toBeLessThan(2);
+  expect(c2.x + c2.width).toBeLessThanOrEqual(rootBox.x + rootBox.width + 1);
+  // Col 3 starts past the trailing edge (past the fold).
+  expect(c3.x).toBeGreaterThanOrEqual(rootBox.x + rootBox.width - 2);
+});
+
+test("layout='focus' expands the active column and shifts width when focus moves", async ({
+  mount,
+  page,
+}) => {
+  await mount(<WindowArrayHarness width={640} height={360} layout="focus" />);
+  const c1 = page.locator('div[data-column-id="col-1"]');
+  const c2 = page.locator('div[data-column-id="col-2"]');
+  // Initially col-1 is focused (no activeId -> defaults to first column).
+  const initial1 = await c1.boundingBox();
+  const initial2 = await c2.boundingBox();
+  if (!initial1 || !initial2) throw new Error("missing bounding boxes");
+  expect(initial1.width).toBeGreaterThan(initial2.width + 100);
+
+  // Activate a window in col-2: col-2 expands and col-1 shrinks.
+  await page.getByRole("button", { name: "Window 2A" }).click();
+  const after1 = await c1.boundingBox();
+  const after2 = await c2.boundingBox();
+  if (!after1 || !after2) throw new Error("missing bounding boxes");
+  expect(after2.width).toBeGreaterThan(after1.width + 100);
+});
+
+test("layout='single' with snap scrolls cleanly all the way to a newly added window", async ({
+  mount,
+  page,
+}) => {
+  await mount(
+    <WindowArrayHarness
+      width={640}
+      height={360}
+      columnCount={1}
+      windowsPerColumn={1}
+      layout="single"
+      snap
+      controls
+      canAddWindow
+    />,
+  );
+  const root = page.getByTestId("window-array");
+  const add = page.getByRole("button", { name: "Add window" });
+  for (let i = 0; i < 5; i++) {
+    await add.click();
+  }
+  await expect
+    .poll(() =>
+      root.evaluate((el) => {
+        const v = el.firstElementChild as HTMLElement;
+        return Math.round(v.scrollWidth - v.clientWidth - v.scrollLeft);
+      }),
+    )
+    .toBe(0);
+});
+
+test("clicking a partially covered window scrolls it into full view", async ({ mount, page }) => {
+  // 3 × 220px columns in a 640px viewport: col-3 is partially clipped at the right edge.
+  await mount(<WindowArrayHarness width={640} height={360} />);
+  const root = page.getByTestId("window-array");
+  const w3a = page.locator('[data-window-id="w3a"]');
+  // Click the visible leading portion of w3a.
+  const box = await w3a.boundingBox();
+  if (!box) throw new Error("missing bounding box");
+  await page.mouse.click(box.x + 20, box.y + 40);
+  await expect(page.getByTestId("active-id")).toHaveText("w3a");
+  // The strip scrolls so w3a is completely inside the viewport.
+  await expect
+    .poll(() =>
+      root.evaluate((el) => {
+        const v = el.firstElementChild as HTMLElement;
+        return Math.round(v.scrollWidth - v.clientWidth - v.scrollLeft);
+      }),
+    )
+    .toBe(0);
+});
+
+test("arrow paddles and keyboard arrows scroll a partially hidden focused window into full view", async ({
+  mount,
+  page,
+}) => {
+  await mount(<WindowArrayHarness width={640} height={360} controls />);
+  const root = page.getByTestId("window-array");
+  const next = page.getByRole("button", { name: "Next column" });
+  // Focus the last column (w3a), then manually scroll back to 0 so w3a is partially hidden.
+  await page.getByRole("button", { name: "Window 3A" }).click();
+  await expect
+    .poll(() =>
+      root.evaluate((el) => {
+        const v = el.firstElementChild as HTMLElement;
+        return Math.round(v.scrollWidth - v.clientWidth - v.scrollLeft);
+      }),
+    )
+    .toBe(0);
+  await root.evaluate((el) => {
+    const v = el.firstElementChild as HTMLElement;
+    v.scrollTo({ left: 0, behavior: "instant" });
+  });
+  // Move the pointer near the right edge to reveal the paddle; even though w3a
+  // is the last column, Next is enabled because w3a is clipped on the right.
+  const box = await root.boundingBox();
+  if (!box) throw new Error("missing bounding box");
+  await page.mouse.move(box.x + box.width - 10, box.y + box.height / 2);
+  await expect(next).toBeEnabled();
+  await next.click();
+  await expect
+    .poll(() =>
+      root.evaluate((el) => {
+        const v = el.firstElementChild as HTMLElement;
+        return Math.round(v.scrollWidth - v.clientWidth - v.scrollLeft);
+      }),
+    )
+    .toBe(0);
+  await expect(next).toBeDisabled();
+});

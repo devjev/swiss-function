@@ -22,11 +22,12 @@
   box-shadow: inset -3px 0 0 var(--sf-color-danger);
 }
 
-/* The call line and the output take the tool colour, so the tooling reads
-   apart from the reply's prose. A failure keeps the danger tone. */
+/* The call line and the output stay full-strength ink by default (no grey
+   body text on white); consumers can still override `--sf-chat-tool-fg`. A
+   failure keeps the danger tone. */
 .root,
 .log {
-  --sf-chat-tool-ink: var(--sf-chat-tool-fg, var(--sf-color-muted));
+  --sf-chat-tool-ink: var(--sf-chat-tool-fg, var(--sf-color-fg));
 }
 
 .call {
@@ -91,7 +92,7 @@
   background: none;
   font: inherit;
   font-size-adjust: var(--sf-font-mono-adjust);
-  color: var(--sf-color-muted);
+  color: var(--sf-color-fg);
   text-align: start;
   cursor: pointer;
 }
@@ -101,11 +102,11 @@
 }
 @media (hover: hover) and (pointer: fine) {
   .more:hover {
-    color: var(--sf-color-fg);
+    color: var(--sf-color-primary);
   }
 }
 .more:active {
-  color: var(--sf-color-fg);
+  color: var(--sf-color-primary);
 }
 
 /* The key is a keyboard's; a finger presses the line. */
@@ -121,7 +122,7 @@
 }
 
 .note {
-  color: var(--sf-color-muted);
+  color: var(--sf-color-fg);
 }
 
 /* --- The log view (a chat with `variant="log"`) ----------------------------
@@ -175,7 +176,7 @@
 }
 
 .elbow {
-  color: var(--sf-color-muted);
+  color: var(--sf-color-fg);
 }
 
 .logLines {
@@ -224,4 +225,48 @@
 
 .groupCalls {
   padding-inline-start: 2ch;
+}
+
+/* --- Compact one-line collapse (`compact` on ChatTool / ChatToolGroup) ----- */
+.compactRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 2ch;
+  align-items: start;
+  inline-size: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size-adjust: var(--sf-font-mono-adjust);
+  line-height: inherit;
+  color: var(--sf-chat-tool-ink);
+  text-align: start;
+  cursor: pointer;
+}
+.compactRow:focus-visible {
+  outline: var(--sf-focus-ring-width, 2px) solid var(--sf-color-focus-ring);
+  outline-offset: var(--sf-focus-ring-offset, 0px);
+}
+.compactLead {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.compactCue {
+  display: inline-block;
+  inline-size: 2ch;
+}
+.compactCount {
+  margin-inline-start: 1ch;
+}
+@media (hover: hover) and (pointer: fine) {
+  .compactRow:hover .compactLead {
+    color: var(--sf-color-primary);
+  }
+}
+.compactRow:active .compactLead {
+  color: var(--sf-color-primary);
 }

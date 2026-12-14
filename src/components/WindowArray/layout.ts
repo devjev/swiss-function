@@ -28,6 +28,75 @@ export type DropSlot =
 
 export type NavDirection = "up" | "down" | "left" | "right";
 
+/** Viewport-proportioned column sizing modes for `WindowArray`:
+ *  - `"none"`: explicit / default px widths (free scrolling strip).
+ *  - `"single"`: each column fills 100% of the viewport (1 visible at a time).
+ *  - `"halves"`: each column fills 50% of the viewport (2 visible; 3+ past the fold).
+ *  - `"thirds"`: each column fills 1/3 of the viewport (3 visible; 4+ past the fold).
+ *  - `"primary"`: column 1 takes 62% (golden), other columns take 38% (master + sidecar).
+ *  - `"focus"`: active column expands to 68%, other columns hold 32% for context.
+ *  - `"fit"`: all columns share 100% equally, flooring at `columnMinWidth` before scrolling. */
+export type WindowArrayLayout =
+  | "none"
+  | "single"
+  | "halves"
+  | "thirds"
+  | "primary"
+  | "focus"
+  | "fit";
+
+/** Compute a column's (or vertical band's) main-axis size in px under a
+ *  viewport-proportioned `layout` mode, or `null` when `layout === "none"` or
+ *  the viewport has not been measured yet. */
+export function layoutTrackSize(
+  layout: WindowArrayLayout,
+  {
+    viewport,
+    gap,
+    columnCount,
+    index,
+    isActive,
+    minSize,
+  }: {
+    viewport: number;
+    gap: number;
+    columnCount: number;
+    index: number;
+    isActive: boolean;
+    minSize: number;
+  },
+): number | null {
+  if (layout === "none" || !(viewport > 0) || columnCount <= 0) return null;
+  const g = Math.max(0, gap);
+  const full = Math.max(0, viewport - 2 * g);
+  const floor = Math.min(Math.max(0, minSize), full);
+
+  switch (layout) {
+    case "single":
+      return Math.max(floor, Math.floor(full));
+    case "halves":
+      return Math.max(floor, Math.floor((viewport - 3 * g) / 2));
+    case "thirds":
+      return Math.max(floor, Math.floor((viewport - 4 * g) / 3));
+    case "primary": {
+      const usable = Math.max(0, viewport - 3 * g);
+      const sidecar = Math.max(floor, Math.floor(usable * 0.38));
+      const primary = Math.max(floor, usable - sidecar);
+      return index === 0 ? primary : sidecar;
+    }
+    case "focus": {
+      const usable = Math.max(0, viewport - 3 * g);
+      const inactive = Math.max(floor, Math.floor(usable * 0.32));
+      const active = Math.max(floor, usable - inactive);
+      return isActive ? active : inactive;
+    }
+    case "fit": {
+      const usable = Math.max(0, viewport - (columnCount + 1) * g);
+      return Math.max(floor, Math.floor(usable / columnCount));
+    }
+  }
+}
+
 /** Swap the axes of a visual arrow direction. In the vertical (transposed)
  *  layout, columns run top-to-bottom and their windows run left-to-right, so a
  *  visual arrow maps to the model direction with its axes swapped — the model

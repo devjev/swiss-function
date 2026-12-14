@@ -16,7 +16,7 @@ import { hitArea } from "../../lib/hitArea";
 import { useKeyboardOpen } from "../../lib/keyboard";
 import { useCoarsePointer } from "../../lib/useMediaQuery";
 import { Button, type ButtonVariant } from "../Button";
-import { ArrowUp } from "../Icon";
+import { ArrowUp, Glyph, Icon, X } from "../Icon";
 import { Markdown } from "../Markdown";
 import { useMinimapMarkers } from "../Minimap/useMinimapMarkers";
 import { Spinner } from "../Spinner";
@@ -249,6 +249,13 @@ const MinimapRail = lazy(async () => ({ default: (await import("../Minimap")).Mi
  *  for the editor cannot reach it and miss the question. */
 const PromptPanel = lazy(async () => ({ default: (await import("./ChatPrompt")).ChatPromptPanel }));
 
+/** DataTable-backed rendering for `{ type: "table" }` parts, loaded on demand
+ *  when `table="data-table"` is set so the default terminal table never
+ *  bundles TanStack Table. */
+const LazyChatDataTable = lazy(async () => ({
+  default: (await import("./ChatDataTable")).ChatDataTable,
+}));
+
 export interface ChatMinimap {
   /** Which edge the rail occupies. Default `"right"`. */
   side?: "left" | "right";
@@ -273,6 +280,12 @@ export interface ChatStatusLine {
   left?: ReactNode;
   /** Stays whole. */
   right?: ReactNode;
+}
+
+/** A follow-up prompt waiting in the chat's queue while the assistant works. */
+export interface ChatQueuedMessage {
+  id: string;
+  text: string;
 }
 
 export interface ChatProps extends Omit<HTMLAttributes<HTMLDivElement>, "onSubmit" | "onError"> {
@@ -393,6 +406,27 @@ export interface ChatProps extends Omit<HTMLAttributes<HTMLDivElement>, "onSubmi
    *  - `"any"`: a run is any consecutive tool calls.
    *  - `false`: every call stands alone. */
   groupTools?: false | "name" | "any";
+  /** Collapse every tool call and every consecutive run of tool calls down to
+   *  a single clickable line (tool names, counts, and status) until expanded
+   *  by click or Ctrl+O. Default `false`. */
+  compactTools?: boolean;
+  /** How `{ type: "table" }` parts render: `"terminal"` (default, lightweight
+   *  box-drawn `ChatTable` on the unit grid) or `"data-table"` (lazily loads
+   *  `DataTable` with sorting, column resize, and cell selection). */
+  table?: "terminal" | "data-table";
+  /** Controlled list of queued follow-up prompts shown above the editor rule
+   *  while the assistant works. Each row carries a remove button (`onQueueRemove`
+   *  / `onQueueChange`). */
+  queue?: ChatQueuedMessage[];
+  /** Built-in message queuing while `working` is active: submitting while the
+   *  assistant works appends to the queue instead of blocking or calling
+   *  `onSubmit` immediately, and the next queued prompt dispatches automatically
+   *  to `onSubmit` once `working` ends. Default `false`. */
+  queueable?: boolean;
+  /** Fired whenever the queue changes (item added, removed, or auto-dequeued). */
+  onQueueChange?: (queue: ChatQueuedMessage[]) => void;
+  /** Fired when the user clicks the remove button on a queued prompt. */
+  onQueueRemove?: (id: string) => void;
 }
 
 /** The fewest consecutive calls that fold into a group. */
@@ -427,6 +461,12 @@ export const Chat = forwardRef<HTMLDivElement, ChatProps>(function Chat(
     reveal,
     minimap = false,
     groupTools = "name",
+    compactTools = false,
+    table = "terminal",
+    queue: queueProp,
+    queueable = false,
+    onQueueChange,
+    onQueueRemove,
     className,
     style,
     onKeyDown,
@@ -451,6 +491,15 @@ export const Chat = forwardRef<HTMLDivElement, ChatProps>(function Chat(
   // The completion list under the editor: the trigger it answers, its
   // entries and the cursor.
   const [completion, setCompletion] = useState<CompletionState | null>(null);
+  // Internal queue for uncontrolled `queueable` mode.
+  const [internalQueue, setInternalQueue] = useState<ChatQueuedMessage[]>([]);
+  const queueSeqRef = useRef(0);
+  const activeQueue = queueProp !== undefined ? queueProp : internalQueue;
+  const isWorking = working !== false && working !== "";
+  const onSubmitRef = useRef(onSubmit);
+  onSubmitRef.current = onSubmit;
+  const onQueueChangeRef = useRef(onQueueChange);
+  onQueueChangeRef.current = onQueueChange;
   const listId = useId();
   // The scroll element and the message list, held as state as well as refs: the
   // rail owns the scroller, so turning it on (and its chunk landing) REPLACES
@@ -702,14 +751,46 @@ export const Chat = forwardRef<HTMLDivElement, ChatProps>(function Chat(
     if (!disabled && !coarse) inputRef.current?.focus();
   }, [disabled, coarse]);
 
+  const removeQueued = useCallback(
+    (id: string) => {
+      onQueueRemove?.(id);
+      const next = activeQueue.filter((item) => item.id !== id);
+      onQueueChangeRef.current?.(next);
+      if (queueProp === undefined) setInternalQueue(next);
+    },
+    [activeQueue, onQueueRemove, queueProp],
+  );
+
+  // In `queueable` mode, automatically dispatch the next queued prompt once the
+  // assistant stops working (and the chat isn't disabled).
+  useEffect(() => {
+    if (!queueable || isWorking || disabled || activeQueue.length === 0) return;
+    const [first, ...rest] = activeQueue;
+    if (!first) return;
+    if (queueProp === undefined) setInternalQueue(rest);
+    onQueueChangeRef.current?.(rest);
+    setFollow(true);
+    onSubmitRef.current(first.text);
+  }, [queueable, isWorking, disabled, activeQueue, queueProp, setFollow]);
+
+  const canQueueNow =
+    isWorking && (queueable || (queueProp !== undefined && onQueueChange != null));
+
   const submit = () => {
-    if (disabled) return;
+    if (disabled && !canQueueNow) return;
     const text = input.trim();
     if (!text) return;
     const hadFocus = typeof document !== "undefined" && document.activeElement === inputRef.current;
-    // The user just sent a message: follow the reply from the bottom again.
-    setFollow(true);
-    onSubmit(text);
+    if (canQueueNow) {
+      const item: ChatQueuedMessage = { id: `q-${++queueSeqRef.current}`, text };
+      const next = [...activeQueue, item];
+      if (queueProp === undefined) setInternalQueue(next);
+      onQueueChangeRef.current?.(next);
+    } else {
+      // The user just sent a message: follow the reply from the bottom again.
+      setFollow(true);
+      onSubmit(text);
+    }
     setInput("");
     setRecall(null);
     setCompletion(null);
@@ -885,7 +966,6 @@ export const Chat = forwardRef<HTMLDivElement, ChatProps>(function Chat(
     }
   };
 
-  const isWorking = working !== false && working !== "";
   const handleRootKey = (e: KeyboardEvent<HTMLDivElement>) => {
     onKeyDown?.(e);
     if (e.defaultPrevented) return;
@@ -949,10 +1029,13 @@ export const Chat = forwardRef<HTMLDivElement, ChatProps>(function Chat(
 
     const parts = msg.parts;
     const keyOf = (i: number) => parts[i]?.partId ?? `${msg.id}-${i}`;
-    // Where each run of tool calls ends (exclusive), by its first index. A run
-    // shorter than TOOL_RUN is not recorded, so its calls stand alone.
+    // Where each run of tool calls ends (exclusive), by its first index. In
+    // compact mode any two or more consecutive calls fold into one line unless
+    // grouping was explicitly turned off.
     const runs = new Map<number, number>();
-    if (groupTools) {
+    const runMode = compactTools && groupTools !== false ? "any" : groupTools;
+    const minRun = compactTools ? 2 : TOOL_RUN;
+    if (runMode) {
       for (let i = 0; i < parts.length; ) {
         const first = parts[i] as ChatPart;
         let end = i + 1;
@@ -960,11 +1043,11 @@ export const Chat = forwardRef<HTMLDivElement, ChatProps>(function Chat(
           while (
             end < parts.length &&
             parts[end]?.type === "tool" &&
-            (groupTools === "any" ||
+            (runMode === "any" ||
               (parts[end] as ChatToolPart).name === (first as ChatToolPart).name)
           )
             end++;
-          if (end - i >= TOOL_RUN) runs.set(i, end);
+          if (end - i >= minRun) runs.set(i, end);
         }
         i = end;
       }
@@ -994,7 +1077,7 @@ export const Chat = forwardRef<HTMLDivElement, ChatProps>(function Chat(
         });
         return (
           <div key={key} className={styles.part} data-tool="">
-            <ChatToolGroup calls={calls} />
+            <ChatToolGroup calls={calls} compact={compactTools} />
           </div>
         );
       }
@@ -1079,6 +1162,7 @@ export const Chat = forwardRef<HTMLDivElement, ChatProps>(function Chat(
                 note={p.note}
                 error={p.error}
                 defaultExpanded={p.defaultExpanded}
+                compact={compactTools}
               />
             </div>
           );
@@ -1087,7 +1171,15 @@ export const Chat = forwardRef<HTMLDivElement, ChatProps>(function Chat(
           const p = part as ChatTablePart;
           return (
             <div key={key} className={styles.part}>
-              <ChatTable columns={p.columns} rows={p.rows} caption={p.caption} />
+              {table === "data-table" ? (
+                <Suspense
+                  fallback={<ChatTable columns={p.columns} rows={p.rows} caption={p.caption} />}
+                >
+                  <LazyChatDataTable columns={p.columns} rows={p.rows} caption={p.caption} />
+                </Suspense>
+              ) : (
+                <ChatTable columns={p.columns} rows={p.rows} caption={p.caption} />
+              )}
             </div>
           );
         }
@@ -1253,6 +1345,28 @@ export const Chat = forwardRef<HTMLDivElement, ChatProps>(function Chat(
             {aboveEditor}
           </div>
         ) : null}
+        {activeQueue.length > 0 ? (
+          <ul className={styles.queue} aria-label="Queued messages">
+            {activeQueue.map((item) => (
+              <li key={item.id} className={styles.queueItem}>
+                <span className={styles.queueIcon} aria-hidden="true">
+                  <Icon size="0.9em">
+                    <path d="M2 4h12M2 8h8M2 12h6M11 9.5L14 12l-3 2.5" />
+                  </Icon>
+                </span>
+                <span className={styles.queueText}>{item.text}</span>
+                <button
+                  type="button"
+                  className={cx(styles.queueRemove, hitArea.tight)}
+                  aria-label={`Remove queued message: ${item.text}`}
+                  onClick={() => removeQueued(item.id)}
+                >
+                  <Glyph slot="close" fallback={X} size="0.85em" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
         {/* biome-ignore lint/a11y/useKeyWithClickEvents: the press on the block is a larger target for a finger; a keyboard reaches the field with Tab. */}
         <form
           className={styles.editor}
@@ -1340,7 +1454,7 @@ export const Chat = forwardRef<HTMLDivElement, ChatProps>(function Chat(
                   size="sm"
                   aria-label={sendLabel}
                   title={sendLabel}
-                  disabled={disabled || !input.trim()}
+                  disabled={(disabled && !canQueueNow) || !input.trim()}
                   className={styles.send}
                   // The press must not take the focus from the field: the
                   // on-screen keyboard stays up for the next turn.

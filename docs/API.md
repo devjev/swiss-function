@@ -525,6 +525,7 @@ Container (`role="group"`) that cascades a size to child Buttons. Extends `HTMLA
 | Prop | Type | Default | Notes |
 | --- | --- | --- | --- |
 | `size` | `"sm" \| "md" \| "lg"` | n/a | Cascades to child Buttons; an explicit Button `size` wins. |
+| `elevation` | `0 \| 1 \| 2 \| 3 \| 4 \| 5` | `2` | Resting cast depth underneath the joined buttons (`--sf-elevation-N`); `0` sits flat with no shadow. |
 
 ## Calendar
 
@@ -714,6 +715,9 @@ A conversation window structured as a terminal agent's (after the pi coding agen
 | `disabled` | `boolean` | n/a | Blocks submit (e.g. while streaming). The field stays editable. |
 | `reveal` | `false \| { mode?: "dramatic" \| "stream"; charIntervalMs?: number; tailLength?: number }` | n/a | How streaming assistant text is revealed. Omit for the default terminal reveal (dramatic, per-character). An object is forwarded to `StreamingTerminalText`: for a **live token stream**, pass `{ mode: "stream" }` so the text tracks the arriving tokens (only the shade tail shimmers) instead of lagging behind a fast source and then bursting at the end. `false` skips the reveal: streaming text renders as plain `Markdown`, landing exactly as tokens arrive (no shimmer). |
 | `groupTools` | `false \| "name" \| "any"` | `"name"` | Folds runs of tool calls. Three or more consecutive calls (to the same tool for `"name"`, to any tool for `"any"`) fold into one block: a line naming the tools with a count (`notes_delete ×28`), the run's status at its end (the spinner while a call runs, the failure mark and `n failed` when any call failed), and the latest call under it. A press on the count (`+27 earlier`) or Ctrl+O lists every call. `false` keeps every call on its own. |
+| `compactTools` | `boolean` | `false` | Collapses every tool call and every consecutive run of 2+ tool calls down to one clickable line (disclosure cue, tool names/counts, and status) until expanded by click or Ctrl+O. Forwarded by `ChatDrawer`. |
+| `table` | `"terminal" \| "data-table"` | `"terminal"` | How `{ type: "table" }` parts render: `"terminal"` draws the lightweight box-ruled `ChatTable` on the unit grid; `"data-table"` lazily loads `DataTable` with sorting, column resize, and cell selection. Forwarded by `ChatDrawer`. |
+| `queue` / `queueable` / `onQueueChange` / `onQueueRemove` | `ChatQueuedMessage[]` / `boolean` | `[]` / `false` | Follow-up prompt queue docked directly above the editor's top rule (one line per item with a remove `×` button). Pass `queueable` for built-in queuing while `working` is active (submitting queues instead of blocking, and the next item auto-dispatches to `onSubmit` once `working` ends), or pass `queue` + `onQueueRemove` / `onQueueChange` for controlled host-managed queuing. Forwarded by `ChatDrawer`. |
 
 **Entries.** Every entry runs the full width of the column and starts at its
 start edge, whoever speaks; there are no bubbles, no right-aligned voice and no
@@ -732,7 +736,7 @@ and `--sf-chat-font-code` (the faces, see `fonts`), `--sf-chat-user-fg` (the
 user's text in the log view, the accent), `--sf-chat-user-bg` (the user's band,
 10% of the accent over the page), `--sf-chat-block-bg` (tool and custom bands,
 `--sf-color-bg-subtle`), `--sf-chat-tool-fg` (a tool call's line and output,
-`--sf-color-muted`, so the tooling reads apart from the reply).
+full-strength `--sf-color-fg` by default).
 
 A tool call's line (its name and arguments) is cut to one line with an ellipsis
 while the call is folded, in both views, so a long argument list (a JSON
@@ -937,8 +941,8 @@ An assistant message can carry ordered **`parts`** instead of (or as well as) a 
 
 - `ChatBlock` (`{ title?, variant?, children }`): `variant="band"` (default) is the terminal's block, a full-width neutral band with half a unit of padding and the title printed as `[title]`; `"framed"` is a ruled panel with a title bar; `"plain"` brings no surface, padding or letterforms, leaving a block box and the part's own markup (the `title`, if given, is then one plain line). Each carries its value as `data-variant`.
 - `ChatTable` (`{ columns, rows, caption? }`): the table of the `table` part, for a part that adds something around it.
-- `ChatTool` (`{ name, args?, status?, output?, truncate?, lines?, note?, error?, defaultExpanded?, children? }`): the block of the `tool` part; `children` is a body of the host's own under the output (a diff, a table). The call line is cut to one line while folded, and is a toggle when the cut hides something. Inside a `Chat` it follows Ctrl+O.
-- `ChatToolGroup` (`{ calls, defaultExpanded? }`): the folded run of calls that `groupTools` draws, for a host that renders its own parts; each entry of `calls` is a `ChatTool`'s props plus a `key`.
+- `ChatTool` (`{ name, args?, status?, output?, truncate?, lines?, note?, error?, defaultExpanded?, compact?, children? }`): the block of the `tool` part; `children` is a body of the host's own under the output (a diff, a table). The call line is cut to one line while folded, and is a toggle when the cut hides something; `compact` collapses the whole call (args, output, error, children) to one clickable line until expanded. Inside a `Chat` it follows Ctrl+O.
+- `ChatToolGroup` (`{ calls, defaultExpanded?, compact? }`): the folded run of calls that `groupTools` draws, for a host that renders its own parts; each entry of `calls` is a `ChatTool`'s props plus a `key`. `compact` collapses the whole run (including the latest call) to one clickable line until expanded.
 
 `onAction` receives `{ messageId, partId?, type, value }`. `Chat` stays headless: the app decides what an interaction does (e.g. append the picked option as the next user turn and stream a reply).
 
@@ -4954,6 +4958,7 @@ With `popOutable`, every window's chrome gains a pop-out button (external-window
 | `snap` | `boolean` | `false` | Proximity scroll-snap: columns settle flush with the nearest viewport edge, gutter in view (free scrolling stays possible; suspended mid-drag/resize so gestures aren't fought). In the vertical orientation each line of a wrapped band has both positions. |
 | `controls` | `boolean` | `false` | Floating prev/next paddles at the inline edges (the top and bottom edges in the vertical orientation) that switch the active window to the neighbouring column, or to the next line of a wrapped band (disabled at the strip's ends; hidden while fullscreen). They pass over popped-out windows. Each paddle fades in while a mouse pointer is within 80px of its edge, or on keyboard focus. A finger never brings them up, so on a touch screen they stay hidden and a swipe scrolls the strip (a keyboard attached to a tablet still focuses them; a paddle shown that way has a 44px hit area). Also hides the horizontal scrollbar; the strip still scrolls by wheel, keyboard, and drag. |
 | `apiRef` | `Ref<WindowArrayHandle>` | n/a | Imperative handle for a consumer's central hotkey system (issue #32): `switchColumn("prev" \| "next")` (the neighbouring column or band; one line at a time through a wrapped band) and `focusActive()`. WindowArray binds **no** column-switch shortcut itself; wire your own keys (e.g. Alt+Arrow) and call the handle. Replaces the removed `hotkeys` prop. |
+| `layout` | `"none" \| "single" \| "halves" \| "thirds" \| "primary" \| "focus" \| "fit"` | `"none"` | Viewport-proportioned column sizing mode: `"none"` uses explicit/default px widths; `"single"` sizes each column to 100% of the viewport; `"halves"` sizes each column to 50% (2 visible, 3+ past the fold); `"thirds"` to 1/3 (3 visible); `"primary"` gives column 1 62% and sidecars 38%; `"focus"` expands the active column to 68% and neighbours to 32%; `"fit"` divides 100% equally down to `columnMinWidth`. Manual gutter drags override per column; double-clicking a gutter resets to the layout's computed width; changing `layout` clears overrides. |
 | `orientation` | `"auto" \| "horizontal" \| "vertical"` | `"auto"` | Layout axis. `"auto"` watches the container's width and goes vertical below `verticalBelow`; the explicit values force a mode. |
 | `verticalBelow` | `number` | `480` | Container width (px) below which `"auto"` transposes to the vertical strip. |
 | `windowMinWidth` | `number` | `240` | Narrowest a window gets (px) beside its neighbours in a band of the vertical orientation. A band holds `max(1, floor(available / (windowMinWidth + gap)))` windows per line, `available` being the strip's inner width, and wraps the rest onto further lines of the same band. No effect on the horizontal strip. |

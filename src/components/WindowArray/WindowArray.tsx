@@ -46,7 +46,7 @@ import {
 import type { PopOutRect } from "../PopOut";
 import { PopOut, usePopOutWindow } from "../PopOut";
 import { RadioTable } from "../RadioTable";
-import type { DropSlot, NavDirection, StripModel, WindowMove } from "./layout";
+import type { DropSlot, NavDirection, StripModel, WindowArrayLayout, WindowMove } from "./layout";
 import {
   bandLines,
   bandTracks,
@@ -55,6 +55,7 @@ import {
   crossTracks,
   edgeWindow,
   findWindow,
+  layoutTrackSize,
   moveByKey,
   neighbor,
   normalizeRowSizes,
@@ -78,7 +79,7 @@ const dragKey = {
   column: (id: string) => `col:${id}`,
 };
 
-export type { WindowMove } from "./layout";
+export type { WindowArrayLayout, WindowMove } from "./layout";
 
 const DEFAULT_COLUMN_WIDTH = 480;
 /** Default minimum height (px) of a stacked window when resizing vertically. */
@@ -266,6 +267,17 @@ export interface WindowArrayProps extends HTMLAttributes<HTMLElement> {
    *  shortcut itself — wire your keys and call `switchColumn`/`focusActive`.
    *  (Replaces the removed `hotkeys` prop.) */
   apiRef?: Ref<WindowArrayHandle>;
+  /** Layout mode controlling column widths relative to the visible viewport:
+   *  - `"none"` (default): explicit / default px widths (`defaultWidth`).
+   *  - `"single"`: each column fills 100% of the viewport (1 visible at a time).
+   *  - `"halves"`: each column fills 50% of the viewport (2 visible; 3+ past the fold).
+   *  - `"thirds"`: each column fills 1/3 of the viewport (3 visible; 4+ past the fold).
+   *  - `"primary"`: column 1 takes 62% (golden), other columns take 38%.
+   *  - `"focus"`: active column expands to 68%, other columns hold 32%.
+   *  - `"fit"`: all columns share 100% equally, flooring at `columnMinWidth`.
+   *  Manual gutter drags override a column's size; double-click resets it to
+   *  the layout's computed width. */
+  layout?: WindowArrayLayout;
   /** Layout axis. `"auto"` transposes to a vertical, top-to-bottom strip while
    *  the container is narrower than `verticalBelow`: columns become full-width
    *  bands and their windows sit side by side. Default `"auto"`. */
@@ -313,6 +325,7 @@ const Root = forwardRef<HTMLElement, WindowArrayProps>(function WindowArray(
     snap = false,
     controls = false,
     apiRef,
+    layout = "none",
     orientation = "auto",
     verticalBelow = DEFAULT_VERTICAL_BELOW,
     windowMinWidth = 240,
@@ -571,19 +584,102 @@ const Root = forwardRef<HTMLElement, WindowArrayProps>(function WindowArray(
   const maxBandHeightRef = useRef(maxBandHeight);
   maxBandHeightRef.current = maxBandHeight;
 
+  // Viewport size + resolved gap (px) for viewport-proportioned `layout` modes.
+  // Measured in a layout effect when `layout !== "none"` so columns paint at
+  // their proportioned widths on first frame without flashing 480px.
+  const [viewportMetrics, setViewportMetrics] = useState({ width: 0, height: 0, gap: 0 });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `gap` is a trigger only — changing it updates the resolved CSS gap padding measured below.
+  useLayoutEffect(() => {
+    if (layout === "none") return;
+    const viewport = viewportRef.current;
+    const strip = stripRef.current;
+    if (!viewport || !strip) return;
+    const measure = () => {
+      if (!hasBox(viewport)) return;
+      const computed = getComputedStyle(strip);
+      const gapPx = vertical
+        ? (Number.parseFloat(computed.paddingLeft) || 0) +
+          (Number.parseFloat(computed.paddingRight) || 0)
+        : (Number.parseFloat(computed.paddingTop) || 0) +
+          (Number.parseFloat(computed.paddingBottom) || 0);
+      const width = viewport.clientWidth;
+      const height = viewport.clientHeight;
+      setViewportMetrics((prev) =>
+        prev.width === width && prev.height === height && prev.gap === gapPx
+          ? prev
+          : { width, height, gap: gapPx },
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [layout, vertical, gap]);
+
+  // Switching layout modes clears manual gutter overrides so stale drags from
+  // the previous mode don't shadow the newly chosen layout.
+  const prevLayoutRef = useRef(layout);
+  useEffect(() => {
+    if (prevLayoutRef.current === layout) return;
+    prevLayoutRef.current = layout;
+    setWidthOverrides({});
+    setHeightOverrides({});
+  }, [layout]);
+
+  const visibleColumnIds = useMemo(
+    () =>
+      columns
+        .filter(
+          (col) =>
+            col.windows.some((w) => !resolvedPopped.includes(w.id)) || col.windows.length === 0,
+        )
+        .map((col) => col.props.id),
+    [columns, resolvedPopped],
+  );
+  const activeColumnId = useMemo(() => {
+    if (resolvedActive == null) return null;
+    const pos = findWindow(visibleModel, resolvedActive);
+    return pos ? (visibleModel.columns[pos.col]?.id ?? null) : null;
+  }, [resolvedActive, visibleModel]);
+
+  const layoutWidthFor = useCallback(
+    (props: WindowArrayColumnProps, axis: "horizontal" | "vertical") => {
+      if (layout === "none") return null;
+      const index = visibleColumnIds.indexOf(props.id);
+      if (index < 0) return null;
+      const isActive = activeColumnId != null ? props.id === activeColumnId : index === 0;
+      return layoutTrackSize(layout, {
+        viewport: axis === "vertical" ? viewportMetrics.height : viewportMetrics.width,
+        gap: viewportMetrics.gap,
+        columnCount: visibleColumnIds.length,
+        index,
+        isActive,
+        minSize: props.minWidth ?? columnMinWidth,
+      });
+    },
+    [layout, visibleColumnIds, activeColumnId, viewportMetrics, columnMinWidth],
+  );
+
   const columnWidth = useCallback(
     (props: WindowArrayColumnProps) =>
-      widthOverrides[props.id] ?? props.width ?? props.defaultWidth ?? DEFAULT_COLUMN_WIDTH,
-    [widthOverrides],
+      widthOverrides[props.id] ??
+      layoutWidthFor(props, "horizontal") ??
+      props.width ??
+      props.defaultWidth ??
+      DEFAULT_COLUMN_WIDTH,
+    [widthOverrides, layoutWidthFor],
   );
 
   /** Vertical main-axis size of a band: its own resized height when set,
-   *  otherwise the column's width value (keeps bands proportionate to their
-   *  horizontal sizes) — always capped to the container. */
+   *  otherwise the layout's proportioned height (or the column's width value
+   *  when `layout="none"`) — always capped to the container. */
   const bandHeight = useCallback(
     (props: WindowArrayColumnProps) =>
-      Math.min(heightOverrides[props.id] ?? columnWidth(props), maxBandHeight),
-    [heightOverrides, columnWidth, maxBandHeight],
+      Math.min(
+        heightOverrides[props.id] ?? layoutWidthFor(props, "vertical") ?? columnWidth(props),
+        maxBandHeight,
+      ),
+    [heightOverrides, layoutWidthFor, columnWidth, maxBandHeight],
   );
 
   const { onPointerDown: onGutterPointerDown } = usePointerDrag({
@@ -669,14 +765,19 @@ const Root = forwardRef<HTMLElement, WindowArrayProps>(function WindowArray(
     [columnMinWidth, columnWidth, bandHeight, maxBandHeight, vertical],
   );
 
-  const resetWidth = useCallback((props: WindowArrayColumnProps) => {
-    if (verticalRef.current) {
-      setHeightOverrides(({ [props.id]: _drop, ...rest }) => rest);
-      return;
-    }
-    setWidthOverrides(({ [props.id]: _drop, ...rest }) => rest);
-    props.onWidthChange?.(props.defaultWidth ?? DEFAULT_COLUMN_WIDTH);
-  }, []);
+  const resetWidth = useCallback(
+    (props: WindowArrayColumnProps) => {
+      if (verticalRef.current) {
+        setHeightOverrides(({ [props.id]: _drop, ...rest }) => rest);
+        return;
+      }
+      setWidthOverrides(({ [props.id]: _drop, ...rest }) => rest);
+      props.onWidthChange?.(
+        layoutWidthFor(props, "horizontal") ?? props.defaultWidth ?? DEFAULT_COLUMN_WIDTH,
+      );
+    },
+    [layoutWidthFor],
+  );
 
   // --- Row resize (cross-axis splitters between stacked windows in a column) -
   // Stored per column, keyed by window id, as positive relative weights
@@ -720,7 +821,10 @@ const Root = forwardRef<HTMLElement, WindowArrayProps>(function WindowArray(
   }, []);
 
   const columnWindowWeights = useCallback(
-    (col: { props: WindowArrayColumnProps; windows: WindowArrayWindowProps[] }, visible: WindowArrayWindowProps[]) => {
+    (
+      col: { props: WindowArrayColumnProps; windows: WindowArrayWindowProps[] },
+      visible: WindowArrayWindowProps[],
+    ) => {
       const overrides = rowWeightOverrides[col.props.id];
       const propSizes = col.props.rowSizes ?? col.props.defaultRowSizes;
       const weights: Record<string, number> = {};
@@ -733,7 +837,9 @@ const Root = forwardRef<HTMLElement, WindowArrayProps>(function WindowArray(
       }
       if (propSizes && propSizes.length > 0) {
         const indexById = new Map<string, number>();
-        col.windows.forEach((w, i) => indexById.set(w.id, i));
+        col.windows.forEach((w, i) => {
+          indexById.set(w.id, i);
+        });
         const raw = visible.map((w) => {
           const idx = indexById.get(w.id) ?? -1;
           const val = idx >= 0 ? propSizes[idx] : undefined;
@@ -874,13 +980,10 @@ const Root = forwardRef<HTMLElement, WindowArrayProps>(function WindowArray(
     [vertical, measureCrossAxisSize, windowMinWidth, windowMinHeight, columnWindowWeights],
   );
 
-  const resetRowSizes = useCallback(
-    (colProps: WindowArrayColumnProps, visibleCount: number) => {
-      setRowWeightOverrides(({ [colProps.id]: _drop, ...rest }) => rest);
-      colProps.onRowSizesChange?.(normalizeRowSizes(visibleCount));
-    },
-    [],
-  );
+  const resetRowSizes = useCallback((colProps: WindowArrayColumnProps, visibleCount: number) => {
+    setRowWeightOverrides(({ [colProps.id]: _drop, ...rest }) => rest);
+    colProps.onRowSizesChange?.(normalizeRowSizes(visibleCount));
+  }, []);
 
   // --- Drag-rearrange (dnd-kit core; Explorer precedent) --------------------
   const shared = useSfDnd();
@@ -971,6 +1074,67 @@ const Root = forwardRef<HTMLElement, WindowArrayProps>(function WindowArray(
     setDropSlot(null);
   }, []);
 
+  // --- Reveal math (shared by active auto-scroll, click-to-reveal, arrows) ---
+  const computeReveal = useCallback((id: string) => {
+    const viewport = viewportRef.current;
+    const pos = findWindow(modelRef.current, id);
+    const columnId = pos ? (modelRef.current.columns[pos.col]?.id ?? null) : null;
+    const column = columnId ? columnRefs.current.get(columnId) : null;
+    if (!viewport || !column) return null;
+    const viewportRect = viewport.getBoundingClientRect();
+    const vert = verticalRef.current;
+    // A vertical band can wrap onto several lines, each as tall as the band:
+    // reveal the active window's own line (the window fills its line track, so
+    // with one line this is the band's box). A fullscreen or split window is
+    // out of the grid; its band stands in for it.
+    const windowEl = vert
+      ? handleRefs.current.get(id)?.closest<HTMLElement>("[data-window-id]")
+      : null;
+    const inGrid =
+      windowEl != null &&
+      !windowEl.hasAttribute("data-fullscreen") &&
+      !windowEl.hasAttribute("data-split");
+    const columnRect = (inGrid ? windowEl : column).getBoundingClientRect();
+    // The backdrop's previous sibling is always its leading gutter — measure
+    // it so the gap stays in view at the aligned edge.
+    const gapRect = column.previousElementSibling?.getBoundingClientRect();
+    const gapPx = (vert ? gapRect?.height : gapRect?.width) ?? 0;
+    const lead = vert
+      ? columnRect.top - viewportRect.top + viewport.scrollTop
+      : columnRect.left - viewportRect.left + viewport.scrollLeft;
+    const size = vert ? columnRect.height : columnRect.width;
+    const client = vert ? viewport.clientHeight : viewport.clientWidth;
+    const scrollSize = vert ? viewport.scrollHeight : viewport.scrollWidth;
+    const position = vert ? viewport.scrollTop : viewport.scrollLeft;
+    // The gutter stays in view at the aligned edge while there is room for one
+    // on both sides. A column or line too large for that gives its gaps up
+    // first, and one larger than the viewport shows its leading edge: the
+    // title bar is never the part that is cut.
+    const pad = Math.max(0, Math.min(gapPx, (client - size) / 2));
+    const startAligned = lead - pad;
+    const endAligned = Math.min(lead + size + pad - client, startAligned);
+    const maxScroll = Math.max(0, scrollSize - client);
+    return { viewport, vert, position, startAligned, endAligned, maxScroll };
+  }, []);
+
+  /** Scroll `id` into full view (nearest edge). Pass `dir` to only scroll when
+   *  `id` is partially hidden on that side. Returns true when a scroll started. */
+  const revealWindow = useCallback(
+    (id: string, dir?: "left" | "right"): boolean => {
+      const r = computeReveal(id);
+      if (!r) return false;
+      let target: number | null = null;
+      if (dir !== "right" && r.position > r.startAligned + 1) target = r.startAligned;
+      else if (dir !== "left" && r.position < r.endAligned - 1) target = r.endAligned;
+      if (target == null) return false;
+      const clamped = Math.max(0, Math.min(r.maxScroll, Math.round(target)));
+      if (Math.abs(clamped - r.position) <= 1) return false;
+      r.viewport.scrollTo(r.vert ? { top: clamped } : { left: clamped });
+      return true;
+    },
+    [computeReveal],
+  );
+
   // --- Keyboard navigation on window handles --------------------------------
   const focusHandle = useCallback((id: string) => {
     handleRefs.current.get(id)?.focus();
@@ -1007,6 +1171,9 @@ const Root = forwardRef<HTMLElement, WindowArrayProps>(function WindowArray(
             onWindowMove(move);
           }
         } else {
+          // If the focused window is partially clipped in this scroll direction,
+          // bring it fully into view first before advancing to its neighbour.
+          if ((dir === "left" || dir === "right") && revealWindow(id, dir)) return;
           // Arrow navigation skips popped windows (no handle to land on).
           const next = neighbor(visibleModelRef.current, id, dir, perLine);
           if (next) {
@@ -1031,6 +1198,7 @@ const Root = forwardRef<HTMLElement, WindowArrayProps>(function WindowArray(
       onWindowMove,
       setActive,
       focusHandle,
+      revealWindow,
       resolvedFullscreen,
       setFullscreen,
       resolvedSplit,
@@ -1094,6 +1262,28 @@ const Root = forwardRef<HTMLElement, WindowArrayProps>(function WindowArray(
     }
   });
 
+  // Track whether the active window is currently clipped at either edge so the
+  // edge paddles stay enabled to finish scrolling it into full view even at the
+  // strip's first or last column.
+  const [activeClipped, setActiveClipped] = useState({ start: false, end: false });
+  const syncActiveClipped = useCallback(() => {
+    if (resolvedActive == null) {
+      setActiveClipped((prev) => (prev.start || prev.end ? { start: false, end: false } : prev));
+      return;
+    }
+    const r = computeReveal(resolvedActive);
+    const start = r != null && r.position > r.startAligned + 1;
+    const end = r != null && r.position < r.endAligned - 1;
+    setActiveClipped((prev) => (prev.start === start && prev.end === end ? prev : { start, end }));
+  }, [resolvedActive, computeReveal]);
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    viewport.addEventListener("scroll", syncActiveClipped, { passive: true });
+    return () => viewport.removeEventListener("scroll", syncActiveClipped);
+  }, [syncActiveClipped]);
+
   // Auto-scroll the strip when the active window's column is (partly) out of
   // view: minimal reveal to the NEAREST EDGE (Niri-style), keeping the
   // column's gutter visible — never centering. Container-scoped on purpose —
@@ -1101,57 +1291,36 @@ const Root = forwardRef<HTMLElement, WindowArrayProps>(function WindowArray(
   // `scroll-behavior`; with `snap` on, both edge positions are exactly the
   // CSS snap positions (start on backdrops, end on windows, gap padding).
   // Axis follows the orientation (and re-reveals on an orientation flip).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `perLine` is a trigger only. A vertical band that wraps or unwraps moves its lines, so the reveal runs again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `perLine`, `layout`, and `viewportMetrics` are triggers only — wrapping, switching layout mode, or resizing the viewport moves tracks, so the reveal runs again.
   useEffect(() => {
-    if (resolvedActive == null) return;
+    if (resolvedActive == null) {
+      syncActiveClipped();
+      return;
+    }
     // A pop-out moved the active id but must not scroll the strip.
     if (skipRevealRef.current) {
       skipRevealRef.current = false;
+      syncActiveClipped();
       return;
     }
-    const viewport = viewportRef.current;
-    const pos = findWindow(modelRef.current, resolvedActive);
-    const columnId = pos ? (modelRef.current.columns[pos.col]?.id ?? null) : null;
-    const column = columnId ? columnRefs.current.get(columnId) : null;
-    if (!viewport || !column) return;
-    const viewportRect = viewport.getBoundingClientRect();
-    // A vertical band can wrap onto several lines, each as tall as the band:
-    // reveal the active window's own line (the window fills its line track, so
-    // with one line this is the band's box). A fullscreen or split window is
-    // out of the grid; its band stands in for it.
-    const windowEl = vertical
-      ? handleRefs.current.get(resolvedActive)?.closest<HTMLElement>("[data-window-id]")
-      : null;
-    const inGrid =
-      windowEl != null &&
-      !windowEl.hasAttribute("data-fullscreen") &&
-      !windowEl.hasAttribute("data-split");
-    const columnRect = (inGrid ? windowEl : column).getBoundingClientRect();
-    // The backdrop's previous sibling is always its leading gutter — measure
-    // it so the gap stays in view at the aligned edge.
-    const gapRect = column.previousElementSibling?.getBoundingClientRect();
-    const gapPx = (vertical ? gapRect?.height : gapRect?.width) ?? 0;
-    const lead = vertical
-      ? columnRect.top - viewportRect.top + viewport.scrollTop
-      : columnRect.left - viewportRect.left + viewport.scrollLeft;
-    const size = vertical ? columnRect.height : columnRect.width;
-    const client = vertical ? viewport.clientHeight : viewport.clientWidth;
-    const scrollSize = vertical ? viewport.scrollHeight : viewport.scrollWidth;
-    const position = vertical ? viewport.scrollTop : viewport.scrollLeft;
-    // The gutter stays in view at the aligned edge while there is room for one
-    // on both sides. A column or line too large for that gives its gaps up
-    // first, and one larger than the viewport shows its leading edge: the
-    // title bar is never the part that is cut.
-    const pad = Math.max(0, Math.min(gapPx, (client - size) / 2));
-    const startAligned = lead - pad;
-    const endAligned = Math.min(lead + size + pad - client, startAligned);
-    let target: number | null = null;
-    if (position > startAligned) target = startAligned;
-    else if (position < endAligned) target = endAligned;
-    if (target == null) return;
-    const clamped = Math.max(0, Math.min(scrollSize - client, target));
-    viewport.scrollTo(vertical ? { top: clamped } : { left: clamped });
-  }, [resolvedActive, vertical, perLine]);
+    // Defer to the next animation frame so any newly added column or resized
+    // layout track has committed to the browser's scrollport and snap grid
+    // before smooth scrolling begins.
+    const raf = requestAnimationFrame(() => {
+      revealWindow(resolvedActive);
+      syncActiveClipped();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [
+    resolvedActive,
+    vertical,
+    perLine,
+    layout,
+    viewportMetrics.width,
+    viewportMetrics.height,
+    revealWindow,
+    syncActiveClipped,
+  ]);
 
   // Wheel scrolling is left to the browser: a plain wheel scrolls the window
   // body under the pointer (the strip's `overflow-x: auto` still lets Shift+wheel
@@ -1204,6 +1373,10 @@ const Root = forwardRef<HTMLElement, WindowArrayProps>(function WindowArray(
       : neighbor(visibleModel, resolvedActive, dir, perLine);
 
   const switchColumn = (dir: "left" | "right", focus: boolean) => {
+    if (resolvedActive != null && revealWindow(resolvedActive, dir)) {
+      if (focus) focusHandle(resolvedActive);
+      return;
+    }
     const next = switchTarget(dir);
     if (next == null) return;
     setActive(next);
@@ -1509,6 +1682,7 @@ const Root = forwardRef<HTMLElement, WindowArrayProps>(function WindowArray(
         ...style,
       } as CSSProperties)}
       data-orientation={vertical ? "vertical" : "horizontal"}
+      data-layout={layout !== "none" ? layout : undefined}
       data-stacked={stacked ? "" : undefined}
       data-has-fullscreen={resolvedFullscreen != null ? "" : undefined}
       data-has-split={resolvedSplit != null ? "" : undefined}
@@ -1642,13 +1816,13 @@ const Root = forwardRef<HTMLElement, WindowArrayProps>(function WindowArray(
                     dropEdge={dropEdgeFor(col.props.id, row, lastVisibleRow)}
                     moveEnabled={(win.movable ?? true) && onWindowMove != null}
                     onActivate={() => {
-                      // Pointer activation (clicking a window or its chrome): the
-                      // window is already on screen, so don't reveal-scroll the
-                      // strip. Keyboard nav and the paddles call setActive
-                      // directly and still scroll.
+                      // Clicking a window or its chrome activates it and scrolls
+                      // it into full view if it is partially covered (a no-op
+                      // when already fully visible).
                       if (resolvedActive !== win.id) {
-                        skipRevealRef.current = true;
                         setActive(win.id);
+                      } else {
+                        revealWindow(win.id);
                       }
                     }}
                     onToggleFullscreen={() => {
@@ -1760,7 +1934,7 @@ const Root = forwardRef<HTMLElement, WindowArrayProps>(function WindowArray(
             className={`${styles.pager} ${hitArea.both}`}
             data-side="start"
             data-visible={nearEdges.start ? "" : undefined}
-            disabled={switchTarget("left") == null}
+            disabled={switchTarget("left") == null && !activeClipped.start}
             onClick={() => switchColumn("left", false)}
           >
             {vertical ? (
@@ -1775,7 +1949,7 @@ const Root = forwardRef<HTMLElement, WindowArrayProps>(function WindowArray(
             className={`${styles.pager} ${hitArea.both}`}
             data-side="end"
             data-visible={nearEdges.end ? "" : undefined}
-            disabled={switchTarget("right") == null}
+            disabled={switchTarget("right") == null && !activeClipped.end}
             onClick={() => switchColumn("right", false)}
           >
             {vertical ? (

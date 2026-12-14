@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { WindowArrayHandle, WindowMove } from "./WindowArray";
+import type { WindowArrayHandle, WindowArrayLayout, WindowMove } from "./WindowArray";
 import { WindowArray } from "./WindowArray";
 
 interface HarnessColumn {
@@ -56,11 +56,13 @@ export function WindowArrayHarness({
   popOutable,
   withActions,
   apiHotkeys,
+  layout,
   orientation,
   verticalBelow,
   windowMinWidth = 120,
   narrowWidth,
   emptyColumn,
+  canAddWindow,
 }: {
   columnCount?: number;
   windowsPerColumn?: number;
@@ -77,6 +79,7 @@ export function WindowArrayHarness({
    *  wrapping div to `apiRef.switchColumn` (WindowArray binds nothing itself
    *  now — issue #32). */
   apiHotkeys?: boolean;
+  layout?: WindowArrayLayout;
   orientation?: "auto" | "horizontal" | "vertical";
   verticalBelow?: number;
   /** Narrowest a window gets beside its neighbours in a vertical band. The
@@ -88,6 +91,8 @@ export function WindowArrayHarness({
   narrowWidth?: number;
   /** Adds a last column, `col-empty`, with no windows: a place to drop one. */
   emptyColumn?: boolean;
+  /** Renders an "Add window" button that appends a new column and activates it. */
+  canAddWindow?: boolean;
 }) {
   const [columns, setColumns] = useState(() => [
     ...makeColumns(columnCount, windowsPerColumn),
@@ -95,6 +100,7 @@ export function WindowArrayHarness({
   ]);
   const [lastMove, setLastMove] = useState<WindowMove | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const nextWindowNum = useRef(columnCount + 1);
   const [splitIds, setSplitIds] = useState<[string, string] | null>(null);
   const [poppedIds, setPoppedIds] = useState<string[]>([]);
   const [narrow, setNarrow] = useState(false);
@@ -131,9 +137,11 @@ export function WindowArrayHarness({
         popOutable={popOutable}
         onPopOutChange={setPoppedIds}
         apiRef={api}
+        layout={layout}
         orientation={orientation}
         verticalBelow={verticalBelow}
         windowMinWidth={windowMinWidth}
+        activeId={canAddWindow ? activeId : undefined}
         onActiveChange={setActiveId}
         onWindowMove={(move) => {
           setLastMove(move);
@@ -178,6 +186,22 @@ export function WindowArrayHarness({
       {narrowWidth != null ? (
         <button type="button" onClick={() => setNarrow((n) => !n)}>
           Toggle width
+        </button>
+      ) : null}
+      {canAddWindow ? (
+        <button
+          type="button"
+          onClick={() => {
+            const n = nextWindowNum.current++;
+            const id = `w${n}a`;
+            setColumns((cols) => [
+              ...cols,
+              { id: `col-${n}`, windows: [{ id, title: `Window ${n}A` }] },
+            ]);
+            setActiveId(id);
+          }}
+        >
+          Add window
         </button>
       ) : null}
     </div>

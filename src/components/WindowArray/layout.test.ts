@@ -10,6 +10,7 @@ import {
   duplicateIds,
   edgeWindow,
   findWindow,
+  layoutTrackSize,
   lineSlot,
   moveByKey,
   neighbor,
@@ -732,5 +733,54 @@ describe("crossTracks", () => {
       { start: 1, span: 1 },
       { start: 2, span: 2 },
     ]);
+  });
+});
+
+describe("layoutTrackSize", () => {
+  const base = { viewport: 1000, gap: 10, columnCount: 4, index: 0, isActive: true, minSize: 200 };
+
+  it("returns null for 'none' or unmeasured viewports", () => {
+    expect(layoutTrackSize("none", base)).toBeNull();
+    expect(layoutTrackSize("halves", { ...base, viewport: 0 })).toBeNull();
+    expect(layoutTrackSize("halves", { ...base, columnCount: 0 })).toBeNull();
+  });
+
+  it("sizes 'single', 'halves', and 'thirds' to fill the viewport with gutters accounted for", () => {
+    // single: 1000 - 2*10 = 980
+    expect(layoutTrackSize("single", base)).toBe(980);
+    // halves: (1000 - 3*10) / 2 = 485 -> 2 cols + 3 gutters = 1000
+    expect(layoutTrackSize("halves", base)).toBe(485);
+    // thirds: (1000 - 4*10) / 3 = 320 -> 3 cols + 4 gutters = 1000
+    expect(layoutTrackSize("thirds", base)).toBe(320);
+  });
+
+  it("sizes 'primary' as golden 62/38 split (col 0 + sidecar = viewport)", () => {
+    const p = layoutTrackSize("primary", { ...base, index: 0 }) ?? 0;
+    const s = layoutTrackSize("primary", { ...base, index: 1 }) ?? 0;
+    expect(p).toBeGreaterThan(s);
+    expect(p + s + 3 * base.gap).toBe(base.viewport);
+  });
+
+  it("sizes 'focus' by expanding the active column and keeping neighbours compact", () => {
+    const active = layoutTrackSize("focus", { ...base, isActive: true }) ?? 0;
+    const inactive = layoutTrackSize("focus", { ...base, isActive: false }) ?? 0;
+    expect(active).toBeGreaterThan(inactive);
+    expect(active + inactive + 3 * base.gap).toBe(base.viewport);
+  });
+
+  it("sizes 'fit' equally across all columns, flooring at minSize before scrolling", () => {
+    // 2 cols: (1000 - 30) / 2 = 485
+    expect(layoutTrackSize("fit", { ...base, columnCount: 2 })).toBe(485);
+    // 4 cols: (1000 - 50) / 4 = 237
+    expect(layoutTrackSize("fit", { ...base, columnCount: 4 })).toBe(237);
+    // 6 cols: (1000 - 70) / 6 = 155 < 200 -> floors at 200
+    expect(layoutTrackSize("fit", { ...base, columnCount: 6 })).toBe(200);
+  });
+
+  it("clamps to minSize on narrow viewports without exceeding the viewport", () => {
+    // thirds on 500px: (500 - 40)/3 = 153 < 200 -> floors at 200
+    expect(layoutTrackSize("thirds", { ...base, viewport: 500, minSize: 200 })).toBe(200);
+    // single on 180px: full is 160 < minSize 200 -> caps floor at 160
+    expect(layoutTrackSize("single", { ...base, viewport: 180, minSize: 200 })).toBe(160);
   });
 });

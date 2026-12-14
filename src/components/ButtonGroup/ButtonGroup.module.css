@@ -18,6 +18,24 @@
   border-radius: var(--sf-radius-default);
   box-shadow: var(--sf-elevation-2);
 }
+.root[data-elevation="0"] {
+  box-shadow: none;
+}
+.root[data-elevation="1"] {
+  box-shadow: var(--sf-elevation-1);
+}
+.root[data-elevation="2"] {
+  box-shadow: var(--sf-elevation-2);
+}
+.root[data-elevation="3"] {
+  box-shadow: var(--sf-elevation-3);
+}
+.root[data-elevation="4"] {
+  box-shadow: var(--sf-elevation-4);
+}
+.root[data-elevation="5"] {
+  box-shadow: var(--sf-elevation-5);
+}
 /* And only the top and bottom edge bands: a side band would draw a ridge at
    each seam. The children read --sf-edge and --sf-elevation-N in their own
    box-shadow; a transparent cast layer keeps their declarations valid. */

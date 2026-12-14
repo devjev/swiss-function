@@ -30,6 +30,9 @@ export interface ChatToolProps extends Omit<HTMLAttributes<HTMLDivElement>, "tit
   error?: ReactNode;
   /** Start expanded. Inside a `Chat`, Ctrl+O then drives every block. */
   defaultExpanded?: boolean;
+  /** Collapse the entire tool call (args, output, error, body) down to a single
+   *  clickable line until expanded by click or Ctrl+O. Default `false`. */
+  compact?: boolean;
   /** A body of the host's own under the output (a diff, a table). */
   children?: ReactNode;
 }
@@ -52,6 +55,7 @@ export const ChatTool = forwardRef<HTMLDivElement, ChatToolProps>(function ChatT
     note,
     error,
     defaultExpanded = false,
+    compact = false,
     children,
     className,
     ...rest
@@ -93,6 +97,83 @@ export const ChatTool = forwardRef<HTMLDivElement, ChatToolProps>(function ChatT
   const hidden = Math.max(0, all.length - limit);
   const shown =
     open || hidden === 0 ? all : truncate === "tail" ? all.slice(-limit) : all.slice(0, limit);
+
+  if (compact) {
+    const statusCluster = (
+      <span className={styles.logStatus}>
+        {status === "running" ? (
+          <Spinner variant="braille" label="Running" className={styles.spinner} />
+        ) : (
+          <span className={styles.logMark} data-mark={status} aria-hidden="true">
+            {status === "error" ? (
+              <Glyph slot="fail" fallback={X} size="0.85em" />
+            ) : (
+              <Glyph slot="check" fallback={Check} size="0.85em" />
+            )}
+          </span>
+        )}
+        {note != null && note !== "" ? <span className={styles.note}>{note}</span> : null}
+      </span>
+    );
+    return (
+      <div
+        ref={ref}
+        {...rest}
+        className={cx(log ? styles.log : styles.root, className)}
+        data-status={status}
+        data-compact=""
+        data-expanded={open}
+      >
+        <button type="button" className={styles.compactRow} aria-expanded={open} onClick={toggle}>
+          <span className={styles.compactLead}>
+            <span className={styles.compactCue} aria-hidden="true">
+              {open ? "▾" : "▸"}
+            </span>
+            <span className={styles.name}>{name}</span>
+            {open && args != null && args !== "" ? (
+              <span className={styles.args}> {args}</span>
+            ) : null}
+          </span>
+          {statusCluster}
+        </button>
+        {open ? (
+          <>
+            {all.length > 0 ? (
+              log ? (
+                <div className={styles.logOutput}>
+                  <span className={styles.elbow} aria-hidden="true">
+                    └
+                  </span>
+                  <pre className={styles.logLines}>{all.join("\n")}</pre>
+                </div>
+              ) : (
+                <pre className={styles.output}>{all.join("\n")}</pre>
+              )
+            ) : null}
+            {error != null && error !== "" ? (
+              log ? (
+                <div className={styles.logOutput}>
+                  <span className={styles.elbow} aria-hidden="true">
+                    └
+                  </span>
+                  <span className={styles.error}>Error: {error}</span>
+                </div>
+              ) : (
+                <div className={styles.error}>Error: {error}</div>
+              )
+            ) : null}
+            {children != null ? (
+              log ? (
+                <div className={styles.logBody}>{children}</div>
+              ) : (
+                children
+              )
+            ) : null}
+          </>
+        ) : null}
+      </div>
+    );
+  }
 
   if (log) {
     // The log view: the call on one line with its status at the end, the
@@ -267,6 +348,9 @@ export interface ChatToolGroupProps extends Omit<HTMLAttributes<HTMLDivElement>,
   calls: (ChatToolProps & { key: string })[];
   /** Start with every call listed. Inside a `Chat`, Ctrl+O then drives it. */
   defaultExpanded?: boolean;
+  /** Collapse the whole run (including the latest call) to one clickable line
+   *  until expanded by click or Ctrl+O. Default `false`. */
+  compact?: boolean;
 }
 
 /** A run of tool calls folded into one block: a line that names the tools and
@@ -275,7 +359,7 @@ export interface ChatToolGroupProps extends Omit<HTMLAttributes<HTMLDivElement>,
  *  `Chat`, lists every call. The run is running while any call runs and
  *  failed while any call failed; the line says how many failed. */
 export const ChatToolGroup = forwardRef<HTMLDivElement, ChatToolGroupProps>(function ChatToolGroup(
-  { calls, defaultExpanded = false, className, ...rest },
+  { calls, defaultExpanded = false, compact = false, className, ...rest },
   ref,
 ) {
   const shared = useContext(ChatExpandContext);
@@ -335,6 +419,73 @@ export const ChatToolGroup = forwardRef<HTMLDivElement, ChatToolGroupProps>(func
   );
 
   const list = shown.map(({ key, ...call }) => <ChatTool key={key} {...call} />);
+
+  if (compact) {
+    const statusCluster = (
+      <span className={styles.logStatus}>
+        {status === "running" ? (
+          <Spinner variant="braille" label="Running" className={styles.spinner} />
+        ) : (
+          <span className={styles.logMark} data-mark={status} aria-hidden="true">
+            {status === "error" ? (
+              <Glyph slot="fail" fallback={X} size="0.85em" />
+            ) : (
+              <Glyph slot="check" fallback={Check} size="0.85em" />
+            )}
+          </span>
+        )}
+        {failedNote}
+      </span>
+    );
+    const header = (
+      <button
+        type="button"
+        className={styles.compactRow}
+        aria-expanded={open}
+        aria-label={open ? "Collapse tool calls" : `Expand ${calls.length} tool calls`}
+        onClick={() => setOwn({ version, open: !open })}
+      >
+        <span className={styles.compactLead}>
+          <span className={styles.compactCue} aria-hidden="true">
+            {open ? "▾" : "▸"}
+          </span>
+          {names}
+          {counts.size > 1 ? <span className={styles.compactCount}>({calls.length})</span> : null}
+        </span>
+        {statusCluster}
+      </button>
+    );
+    if (log) {
+      return (
+        <div
+          ref={ref}
+          {...rest}
+          className={cx(styles.log, styles.group, className)}
+          data-status={status}
+          data-compact=""
+          data-expanded={open}
+        >
+          {header}
+          {open ? <div className={styles.groupCalls}>{list}</div> : null}
+        </div>
+      );
+    }
+    return (
+      <div
+        ref={ref}
+        {...rest}
+        className={cx(styles.group, className)}
+        data-status={status}
+        data-compact=""
+        data-expanded={open}
+      >
+        <div className={styles.root} data-status={status}>
+          {header}
+        </div>
+        {open ? list : null}
+      </div>
+    );
+  }
 
   if (log) {
     return (

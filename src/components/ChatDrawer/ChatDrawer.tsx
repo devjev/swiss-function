@@ -179,7 +179,22 @@ export interface ChatDrawerProps {
    *  inner `Chat`; pass `{ mode: "stream" }` for a live token stream, or `false`
    *  for plain Markdown. See `Chat`'s `reveal`. */
   reveal?: ChatProps["reveal"];
-  /** Disable the input. Defaults to `thinking` (input locks while the agent works). */
+  /** Fold runs of tool calls (forwarded to the inner `Chat`). */
+  groupTools?: ChatProps["groupTools"];
+  /** Collapse every tool call / run to a single clickable line until expanded
+   *  (forwarded to the inner `Chat`). */
+  compactTools?: ChatProps["compactTools"];
+  /** How `{ type: "table" }` parts render (`"terminal"` or `"data-table"`). */
+  table?: ChatProps["table"];
+  /** Controlled queued follow-up prompts (forwarded to `Chat`). */
+  queue?: ChatProps["queue"];
+  /** Built-in queuing while `thinking`/`working` is active (forwarded to `Chat`). */
+  queueable?: ChatProps["queueable"];
+  /** Fired when the queue changes (forwarded to `Chat`). */
+  onQueueChange?: ChatProps["onQueueChange"];
+  /** Fired when a queued prompt is removed (forwarded to `Chat`). */
+  onQueueRemove?: ChatProps["onQueueRemove"];
+  /** Disable the input. Defaults to `thinking` (unless `queueable` or `queue` is set). */
   disabled?: boolean;
 
   /** Multi-view mode: the header becomes an icon bar with one icon per view,
@@ -349,6 +364,13 @@ export const ChatDrawer = forwardRef<HTMLDivElement, ChatDrawerProps>(function C
     prompt,
     minimap,
     reveal,
+    groupTools,
+    compactTools,
+    table,
+    queue,
+    queueable,
+    onQueueChange,
+    onQueueRemove,
     disabled,
     views,
     activeView,
@@ -588,8 +610,15 @@ export const ChatDrawer = forwardRef<HTMLDivElement, ChatDrawerProps>(function C
       completions={completions}
       prompt={prompt}
       minimap={minimap}
+      groupTools={groupTools}
+      compactTools={compactTools}
+      table={table}
+      queue={queue}
+      queueable={queueable}
+      onQueueChange={onQueueChange}
+      onQueueRemove={onQueueRemove}
       reveal={reveal}
-      disabled={disabled ?? thinking}
+      disabled={disabled ?? (queueable || queue !== undefined ? false : thinking)}
     />
   );
 

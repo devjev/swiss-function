@@ -201,6 +201,58 @@
   padding-inline: var(--sf-chat-pad);
 }
 
+/* Queued follow-up prompts docked directly above the editor's top rule: one
+   unit per row, full-strength ink, leading queue glyph, ellipsized text, and a
+   trailing × button to cancel before dispatch. */
+.queue {
+  margin: 0;
+  padding: 0 var(--sf-chat-pad);
+  list-style: none;
+}
+.queueItem {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 1ch;
+  min-block-size: var(--sf-unit);
+  color: var(--sf-color-fg);
+}
+.queueIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sf-color-fg);
+}
+.queueText {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.queueRemove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sf-color-fg);
+  cursor: pointer;
+}
+.queueRemove:focus-visible {
+  outline: var(--sf-focus-ring-width, 2px) solid var(--sf-color-focus-ring);
+  outline-offset: var(--sf-focus-ring-offset, 1px);
+}
+@media (hover: hover) and (pointer: fine) {
+  .queueRemove:hover {
+    color: var(--sf-color-danger);
+  }
+}
+.queueRemove:active {
+  color: var(--sf-color-danger);
+}
+
 /* With nothing under it the editor ends on the chat's frame; half a unit of
    air stands in for the closing rule. */
 .editor[data-open-end] {

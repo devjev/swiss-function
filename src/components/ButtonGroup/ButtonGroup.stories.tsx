@@ -56,3 +56,14 @@ export const Sizes: Story = () => (
     </ButtonGroup>
   </div>
 );
+
+export const Elevations: Story = () => (
+  <div style={{ display: "flex", flexDirection: "column", gap: "var(--sf-unit)" }}>
+    {([0, 1, 2, 3, 4, 5] as const).map((elevation) => (
+      <ButtonGroup key={elevation} elevation={elevation}>
+        <Button variant="secondary">Elevation {elevation}</Button>
+        <Button variant="primary">Apply</Button>
+      </ButtonGroup>
+    ))}
+  </div>
+);
